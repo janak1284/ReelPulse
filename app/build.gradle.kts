@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
@@ -20,21 +22,35 @@ android {
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
-  val releaseKeystorePath = System.getenv("KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
-  val releaseKeystorePassword = System.getenv("KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
-  val releaseKeyAlias = System.getenv("KEY_ALIAS")?.takeIf { it.isNotBlank() }
-  val releaseKeyPassword = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+  val keystorePropsFile = rootProject.file("keystore.properties")
+  val keystoreProps = Properties().apply {
+    if (keystorePropsFile.isFile) {
+      keystorePropsFile.inputStream().use { load(it) }
+    }
+  }
+  fun signingValue(key: String): String? =
+    System.getenv(key)?.takeIf { it.isNotBlank() }
+      ?: keystoreProps.getProperty(key)?.takeIf { it.isNotBlank() }
+
+  val releaseKeystorePath = signingValue("KEYSTORE_PATH")
+  val releaseKeystorePassword = signingValue("KEYSTORE_PASSWORD")
+  val releaseKeyAlias = signingValue("KEY_ALIAS")
+  val releaseKeyPassword = signingValue("KEY_PASSWORD")
+  val releaseKeystoreFile = releaseKeystorePath?.let { path ->
+    val direct = file(path)
+    if (direct.isFile) direct else rootProject.file(path)
+  }
   val releaseSigningConfigured =
-    releaseKeystorePath != null &&
+    releaseKeystoreFile != null &&
+      releaseKeystoreFile.isFile &&
       releaseKeystorePassword != null &&
       releaseKeyAlias != null &&
-      releaseKeyPassword != null &&
-      file(releaseKeystorePath).isFile
+      releaseKeyPassword != null
 
   signingConfigs {
     if (releaseSigningConfigured) {
       create("release") {
-        storeFile = file(releaseKeystorePath!!)
+        storeFile = releaseKeystoreFile!!
         storePassword = releaseKeystorePassword
         keyAlias = releaseKeyAlias
         keyPassword = releaseKeyPassword
