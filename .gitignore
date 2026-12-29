@@ -1,0 +1,34 @@
+# Build & Gradle caches
+.gradle/
+.kotlin/
+build/
+app/build/
+*.apk
+*.aab
+*.ap_
+*.dex
+.externalNativeBuild/
+.cxx/
+
+# Local config & signing secrets
+local.properties
+keystore.properties
+*.jks
+*.keystore
+.env*
+
+# IDE & OS
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Local QA & agent artifacts
+AGENT.md
+ui_*.xml
+window_dump.xml
+build/waydroid_qa/
+captures/
+*.log
+*.hprof
+*.tmp

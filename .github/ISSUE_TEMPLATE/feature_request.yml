@@ -1,0 +1,33 @@
+name: Feature request
+description: Suggest an improvement or new capability for ReelPulse.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please keep suggestions aligned with ReelPulse's core principles: **100% offline (zero internet permission)**, minimal battery impact, and calm borderless design.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or motivation
+      description: What friction are you running into or trying to solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior, UI, or workflow you would like to see.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered (optional)
+      description: Any workarounds or other designs you considered.
+    validations:
+      required: false

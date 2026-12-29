@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!-- Debug-only broadcast harness for deterministic Waydroid/ADB testing without Instagram -->
+        <receiver
+            android:name=".debug.ReelEventSimulatorReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.reelpulse.app.DEBUG_SIMULATE_REEL" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Debug-only 60-day multi-month calendar history seeder for visual QA -->
+        <receiver
+            android:name=".debug.CalendarHistorySeederReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.reelpulse.app.DEBUG_SEED_HISTORY" />
+            </intent-filter>
+        </receiver>
+    </application>
+
+</manifest>

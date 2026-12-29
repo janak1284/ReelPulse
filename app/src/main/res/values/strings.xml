@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">ReelPulse</string>
+    <string name="accessibility_service_label">ReelPulse Reel Counter</string>
+    <string name="accessibility_service_summary">Zero-standby Instagram Reel counter &amp; daily limiter</string>
+    <string name="accessibility_service_description">Monitors only Instagram (com.instagram.android) while it is open on screen to count Reel views accurately and enforce your daily Reel limit. Zero standby battery drain, zero network access, and no Reel captions or usernames are ever stored.</string>
+    <string name="banking_tile_label">Pause ReelPulse</string>
+</resources>

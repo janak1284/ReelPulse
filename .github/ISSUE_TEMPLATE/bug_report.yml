@@ -1,0 +1,61 @@
+name: Bug report
+description: Report a counting issue, crash, Dynamic Island misalignment, or UI defect in ReelPulse.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! ReelPulse is 100% offline—please **do not** include personal DM screenshots, usernames, or Reel captions.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and steps to reproduce it.
+    validations:
+      required: true
+
+  - type: input
+    id: android_version
+    attributes:
+      label: Android version
+      placeholder: "e.g., Android 15 (API 35) / Android 16"
+    validations:
+      required: true
+
+  - type: input
+    id: device_oem
+    attributes:
+      label: Device & OEM / ROM
+      placeholder: "e.g., OnePlus 13 (ColorOS 15), Pixel 9, Samsung S24 (One UI 7)"
+    validations:
+      required: true
+
+  - type: input
+    id: instagram_version
+    attributes:
+      label: Instagram version
+      placeholder: "e.g., 370.0.0.42.99 (or N/A if not tracking-related)"
+    validations:
+      required: false
+
+  - type: dropdown
+    id: tracking_mode
+    attributes:
+      label: Tracking mode
+      options:
+        - Precision (Accessibility Service)
+        - Lite (UsageStatsManager / banking-safe)
+        - Not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Sanitized ServiceDiagnostics log (optional)
+      description: From Settings → Opt-in diagnostic log. Contains only state transitions (zero text, captions, or usernames).
+      render: text
+    validations:
+      required: false
