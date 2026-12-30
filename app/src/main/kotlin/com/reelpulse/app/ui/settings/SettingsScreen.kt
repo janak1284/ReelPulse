@@ -12,8 +12,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,11 +23,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,15 +60,15 @@ import com.reelpulse.app.data.export.ExportFormat
 import com.reelpulse.app.debug.DebugSettingsSlot
 import com.reelpulse.app.domain.model.IslandCalibration
 import com.reelpulse.app.domain.model.IslandMode
+import com.reelpulse.app.domain.model.QuotaLevel
 import com.reelpulse.app.domain.model.QuotaMode
 import com.reelpulse.app.domain.model.QuotaSettings
 import com.reelpulse.app.domain.model.TaperPace
 import com.reelpulse.app.domain.model.ThemeMode
-import com.reelpulse.app.domain.model.TrackingMode
 import com.reelpulse.app.service.AccessibilityServiceStatus
 import com.reelpulse.app.service.BankingPauseTileService
+import com.reelpulse.app.service.ServiceDiagnosticsLog
 import com.reelpulse.app.service.ServiceHealthMonitor
-import com.reelpulse.app.service.UsageStatsInstagramTracker
 import com.reelpulse.app.ui.components.DestructiveButton
 import com.reelpulse.app.ui.components.EditorialOption
 import com.reelpulse.app.ui.components.HairlineDivider
@@ -88,10 +86,9 @@ import java.time.format.DateTimeFormatter
 
 /**
  * Borderless editorial Settings & Limits screen.
- * Full-width rows separated by 0.5dp hairlines and 28dp group rhythm.
- * Zero card boxes, zero 1dp borders, zero traffic-light rainbow.
+ * Every topic group is cleanly separated by a 0.5dp horizontal hairline with
+ * generous 24dp padding above each section label and 24dp below its last control.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     state: ReelPulseUiState,
@@ -108,12 +105,11 @@ fun SettingsScreen(
     onUpdateIslandSmartYield: (Boolean) -> Unit = {},
     onUpdateIslandCalibration: (IslandCalibration) -> Unit = {},
     onIslandPreviewVisibilityChange: (Boolean) -> Unit = {},
+    onIslandPreviewCautionChange: (Boolean) -> Unit = {},
     onUpdateEnforceBlock: (Boolean) -> Unit,
     onUpdateThemeMode: (ThemeMode) -> Unit = {},
     onUpdatePulseAt50Enabled: (Boolean) -> Unit = {},
     onUpdateBreathingPauseAt80Enabled: (Boolean) -> Unit = {},
-    onUpdateTrackingMode: (TrackingMode) -> Unit = {},
-    onUpdateLiteDailyMinutesLimit: (Int) -> Unit = {},
     onUpdateDiagnosticLoggingEnabled: (Boolean) -> Unit = {},
     onExportDiagnostics: () -> Unit = {},
     onRefreshPermissions: () -> Unit = {},
@@ -127,10 +123,10 @@ fun SettingsScreen(
     val context = LocalContext.current
     val settings = state.settings
     val quota = state.todaySummary.quotaState
-
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { onRefreshPermissions() }
+    var tileHintText by remember { mutableStateOf<String?>(null) }
 
     var sliderLimit by remember(settings.dailyLimit, settings.pendingDailyLimit) {
         mutableIntStateOf(settings.pendingDailyLimit ?: settings.dailyLimit)
@@ -144,18 +140,11 @@ fun SettingsScreen(
     LaunchedEffect(settings.goalFloorLimit) {
         goalFloorSlider = settings.goalFloorLimit
     }
-    var liteMinutesValue by remember(settings.liteDailyMinutesLimit) {
-        mutableIntStateOf(settings.liteDailyMinutesLimit)
-    }
-    LaunchedEffect(settings.liteDailyMinutesLimit) {
-        liteMinutesValue = settings.liteDailyMinutesLimit
-    }
+
     var showClearDialog by remember { mutableStateOf(false) }
     var showLimitInputDialog by remember { mutableStateOf(false) }
     var showGoalFloorInputDialog by remember { mutableStateOf(false) }
-    var showLiteMinutesInputDialog by remember { mutableStateOf(false) }
     var showCalibrationSheet by remember { mutableStateOf(false) }
-    var tileHintText by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = modifier
@@ -202,168 +191,13 @@ fun SettingsScreen(
             contentPadding = PaddingValues(
                 start = 20.dp,
                 end = 20.dp,
-                top = 16.dp,
+                top = 8.dp,
                 bottom = contentPadding.calculateBottomPadding() + 40.dp,
             ),
         ) {
-            // ── 0. TRACKING & BANKING ─────────────────────────────────────
-            item {
-                SectionLabel("Tracking & Banking")
-                val isLite = settings.trackingMode == TrackingMode.LITE_USAGE_STATS
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .animateContentSize(
-                            animationSpec = if (reducedMotion) snap() else ReelPulseMotion.smoothSpringSpec(),
-                        ),
-                ) {
-                    Text(
-                        text = "Tracking engine",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.textPrimary,
-                    )
-                    Text(
-                        text = if (isLite) {
-                            "Usage Access time budget · banking-safe"
-                        } else {
-                            "Accessibility Reel counter"
-                        },
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
-                        color = colors.textSecondary,
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    UnderlineToggle(
-                        options = listOf(
-                            TrackingMode.PRECISION_ACCESSIBILITY to "Precision",
-                            TrackingMode.LITE_USAGE_STATS to "Lite",
-                        ),
-                        selected = settings.trackingMode,
-                        onSelect = onUpdateTrackingMode,
-                        equalWidth = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    if (isLite) {
-                        if (!state.usageAccessGranted) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 12.dp, bottom = 4.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "Usage access needed",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = colors.accent,
-                                )
-                                Text(
-                                    text = "Enable →",
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                    color = colors.textPrimary,
-                                    modifier = Modifier
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null,
-                                        ) {
-                                            AccessibilityServiceStatus.launchSafely(
-                                                context,
-                                                UsageStatsInstagramTracker.openUsageAccessSettings(context),
-                                            )
-                                        }
-                                        .padding(vertical = 8.dp, horizontal = 4.dp),
-                                )
-                            }
-                        }
-                        HairlineDivider(modifier = Modifier.padding(vertical = 8.dp))
-                        EditorialStepperRow(
-                            valueText = "$liteMinutesValue min / day",
-                            label = "Daily Instagram budget · tap to type",
-                            decreaseDesc = "Decrease daily minutes",
-                            increaseDesc = "Increase daily minutes",
-                            animateValue = true,
-                            onValueClick = { showLiteMinutesInputDialog = true },
-                            onDecrease = {
-                                val next = (liteMinutesValue - 5).coerceAtLeast(QuotaSettings.MIN_LITE_MINUTES_LIMIT)
-                                liteMinutesValue = next
-                                onUpdateLiteDailyMinutesLimit(next)
-                            },
-                            onIncrease = {
-                                val next = (liteMinutesValue + 5).coerceAtMost(QuotaSettings.MAX_LITE_MINUTES_LIMIT)
-                                liteMinutesValue = next
-                                onUpdateLiteDailyMinutesLimit(next)
-                            },
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        PrecisionRulerScrubber(
-                            value = liteMinutesValue,
-                            minValue = QuotaSettings.MIN_LITE_MINUTES_LIMIT,
-                            maxValue = QuotaSettings.MAX_LITE_MINUTES_LIMIT,
-                            onValueChange = { liteMinutesValue = it },
-                            onValueChangeFinished = { onUpdateLiteDailyMinutesLimit(it) },
-                            accessibilityLabel = "Lite daily minutes ruler",
-                        )
-                    }
-
-                    HairlineDivider(modifier = Modifier.padding(top = 12.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 56.dp)
-                            .padding(vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                            Text(
-                                text = "Banking / UPI quick pause",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = colors.textPrimary,
-                            )
-                            Text(
-                                text = "Disable Accessibility in 1 tap from Quick Settings",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
-                                color = colors.textSecondary,
-                            )
-                        }
-                        Text(
-                            text = "Add tile",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                            color = colors.textPrimary,
-                            modifier = Modifier
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                ) {
-                                    val launched = BankingPauseTileService.requestAddTile(context) { result ->
-                                        tileHintText = if (result == 2) { // TILE_ADD_REQUEST_RESULT_TILE_ADDED
-                                            "Pause ReelPulse added to Quick Settings"
-                                        } else {
-                                            "Pull down Quick Settings → Edit → add Pause ReelPulse"
-                                        }
-                                    }
-                                    if (!launched) {
-                                        tileHintText = "Pull down Quick Settings → Edit → add Pause ReelPulse"
-                                    }
-                                }
-                                .padding(vertical = 8.dp, horizontal = 4.dp),
-                        )
-                    }
-                    if (tileHintText != null) {
-                        Text(
-                            text = tileHintText!!,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
-                            color = colors.textMuted,
-                            modifier = Modifier.padding(bottom = 8.dp),
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(28.dp))
-            }
-
             // ── 1. QUOTA ──────────────────────────────────────────────────
             item {
-                SectionLabel("Quota")
+                SectionLabel(text = "Quota", topPadding = 16.dp)
                 val isAdaptiveSelected = settings.quotaMode != QuotaMode.FIXED_LIMIT
                 Column(
                     modifier = Modifier
@@ -420,9 +254,7 @@ fun SettingsScreen(
                         )
 
                         Spacer(modifier = Modifier.height(14.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
+                        Row(modifier = Modifier.fillMaxWidth()) {
                             TaperPace.entries.forEach { pace ->
                                 val selected = settings.taperPace == pace
                                 val title = pace.name.lowercase().replaceFirstChar { it.uppercase() }
@@ -467,7 +299,7 @@ fun SettingsScreen(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(14.dp))
                         EditorialStepperRow(
                             valueText = "$goalFloorSlider / day",
                             label = "Final target floor (5–150) · tapers down from your baseline",
@@ -564,39 +396,45 @@ fun SettingsScreen(
                         increaseDesc = "Increase reset hour",
                         onDecrease = { onUpdateResetHour((settings.resetHour + 23) % 24) },
                         onIncrease = { onUpdateResetHour((settings.resetHour + 1) % 24) },
-                        modifier = Modifier.padding(vertical = 10.dp),
+                        modifier = Modifier.padding(top = 8.dp),
                     )
-                    HairlineDivider()
-                    Column(modifier = Modifier.padding(vertical = 12.dp)) {
-                        Text(
-                            text = "Dwell threshold",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = colors.textPrimary,
-                        )
-                        Text(
-                            text = "Ignore fast skips shorter than this",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.textSecondary,
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            listOf(600L to "0.6s", 1000L to "1.0s", 1500L to "1.5s", 2000L to "2.0s").forEach { (ms, label) ->
-                                EditorialOption(
-                                    label = label,
-                                    selected = settings.dwellThresholdMs == ms,
-                                    onClick = { onUpdateDwellThresholdMs(ms) },
-                                )
-                            }
-                        }
-                    }
                 }
+                SectionGroupEnd()
             }
 
-            // ── 2. DYNAMIC ISLAND ─────────────────────────────────────────
+            // ── 2. DWELL THRESHOLD ────────────────────────────────────────
             item {
-                Spacer(modifier = Modifier.height(28.dp))
+                SectionLabel("Dwell threshold")
+                Text(
+                    text = "Ignore fast skips shorter than this duration",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+                    color = colors.textSecondary,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.heightIn(min = 52.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    listOf(600L to "0.6s", 1000L to "1.0s", 1500L to "1.5s", 2000L to "2.0s").forEach { (ms, label) ->
+                        EditorialOption(
+                            label = label,
+                            selected = settings.dwellThresholdMs == ms,
+                            onClick = { onUpdateDwellThresholdMs(ms) },
+                        )
+                    }
+                }
+                SectionGroupEnd()
+            }
+
+            // ── 3. DYNAMIC ISLAND ─────────────────────────────────────────
+            item {
                 SectionLabel("Dynamic Island")
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(
+                    modifier = Modifier.heightIn(min = 52.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     listOf(
                         IslandMode.AUTO to "Auto",
                         IslandMode.CUTOUT_ISLAND to "Cutout",
@@ -612,7 +450,9 @@ fun SettingsScreen(
                 }
                 if (settings.islandMode == IslandMode.AUTO || settings.islandMode == IslandMode.NATIVE_LIVE_UPDATE) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp, bottom = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         if (!state.postNotificationsGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -625,7 +465,7 @@ fun SettingsScreen(
                             )
                         }
                         SecondaryButton(
-                            text = if (state.promotedLiveUpdatesAllowed) "Live Alerts active" else "Live Alerts settings",
+                            text = if (state.promotedLiveUpdatesAllowed) "Live Alerts on" else "Live Alerts",
                             onClick = {
                                 AccessibilityServiceStatus.launchSafely(
                                     context,
@@ -636,7 +476,7 @@ fun SettingsScreen(
                         )
                     }
                 }
-                HairlineDivider(modifier = Modifier.padding(top = 8.dp))
+                HairlineDivider(modifier = Modifier.padding(top = 6.dp))
                 EditorialSwitchRow(
                     title = "Smart yield",
                     subtitle = "Hide during calls, timers, or media Live Alerts",
@@ -678,11 +518,68 @@ fun SettingsScreen(
                         color = colors.textPrimary,
                     )
                 }
+                SectionGroupEnd()
             }
 
-            // ── 3. APPEARANCE ─────────────────────────────────────────────
+            // ── 4. TRACKING & BANKING ─────────────────────────────────────
             item {
-                Spacer(modifier = Modifier.height(28.dp))
+                SectionLabel("Tracking & Banking")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            text = "Banking / UPI quick pause",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.textPrimary,
+                        )
+                        Text(
+                            text = "Disable Accessibility in 1 tap from Quick Settings",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+                            color = colors.textSecondary,
+                        )
+                    }
+                    Text(
+                        text = "Add tile",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                        color = colors.textPrimary,
+                        modifier = Modifier
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) {
+                                val launched = BankingPauseTileService.requestAddTile(context) { result ->
+                                    tileHintText = if (result == 2) {
+                                        "Pause ReelPulse added to Quick Settings"
+                                    } else {
+                                        "Pull down Quick Settings → Edit → add Pause ReelPulse"
+                                    }
+                                }
+                                if (!launched) {
+                                    tileHintText = "Pull down Quick Settings → Edit → add Pause ReelPulse"
+                                }
+                            }
+                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                    )
+                }
+                if (tileHintText != null) {
+                    Text(
+                        text = tileHintText!!,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+                        color = colors.textMuted,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+                SectionGroupEnd()
+            }
+
+            // ── 5. APPEARANCE ─────────────────────────────────────────────
+            item {
                 SectionLabel("Appearance")
                 UnderlineToggle(
                     options = listOf(
@@ -693,14 +590,16 @@ fun SettingsScreen(
                     selected = settings.themeMode,
                     onSelect = onUpdateThemeMode,
                     equalWidth = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp),
                 )
+                SectionGroupEnd()
             }
 
-            // ── 4. DATA ───────────────────────────────────────────────────
+            // ── 6. DIAGNOSTICS ────────────────────────────────────────────
             item {
-                Spacer(modifier = Modifier.height(28.dp))
-                SectionLabel("Data")
+                SectionLabel("Diagnostics")
                 val lastEventLabel = state.todaySummary.lastInstagramEventEpochMs?.let { ts ->
                     DateTimeFormatter.ofPattern("MMM d, HH:mm")
                         .withZone(ZoneId.systemDefault())
@@ -710,11 +609,12 @@ fun SettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 10.dp),
+                        .heightIn(min = 56.dp)
+                        .padding(vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                         Text(
                             text = if (state.accessibilityEnabled) "Service active" else "Service paused",
                             style = MaterialTheme.typography.titleMedium,
@@ -736,47 +636,30 @@ fun SettingsScreen(
                                 indication = null,
                                 onClick = onOpenSetup,
                             )
-                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                            .padding(vertical = 10.dp, horizontal = 4.dp),
                     )
                 }
 
                 HairlineDivider()
                 EditorialSwitchRow(
                     title = "Opt-in diagnostic log",
-                    subtitle = "Local buffer of last 50 transitions (${state.diagnosticTransitionCount}/50)",
+                    subtitle = "Local buffer of last ${ServiceDiagnosticsLog.MAX_ENTRIES} transitions (${state.diagnosticTransitionCount}/${ServiceDiagnosticsLog.MAX_ENTRIES})",
                     checked = settings.diagnosticLoggingEnabled,
                     onCheckedChange = onUpdateDiagnosticLoggingEnabled,
                 )
-                HairlineDivider()
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                ) {
-                    SecondaryButton(
-                        text = "Export JSON",
-                        onClick = { onExport(ExportFormat.JSON) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    SecondaryButton(
-                        text = "Export CSV",
-                        onClick = { onExport(ExportFormat.CSV) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
 
                 if (state.batteryHealth.needsAttention || settings.diagnosticLoggingEnabled) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                     ) {
                         if (state.batteryHealth.needsAttention) {
                             SecondaryButton(
                                 text = "Battery settings",
                                 onClick = { ServiceHealthMonitor.launchBatterySettingsSafely(context) },
-                                contentColor = colors.accent,
+                                contentColor = colors.textSecondary,
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -789,18 +672,44 @@ fun SettingsScreen(
                         }
                     }
                 }
+                SectionGroupEnd()
+            }
 
-                HairlineDivider()
+            // ── 7. DATA ───────────────────────────────────────────────────
+            item {
+                SectionLabel("Data")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SecondaryButton(
+                        text = "Export JSON",
+                        onClick = { onExport(ExportFormat.JSON) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    SecondaryButton(
+                        text = "Export CSV",
+                        onClick = { onExport(ExportFormat.CSV) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                HairlineDivider(modifier = Modifier.padding(vertical = 4.dp))
                 DestructiveButton(
                     text = "Wipe History",
                     onClick = { showClearDialog = true },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp),
                 )
             }
 
             // Debug-only slot (no-op in release builds)
             item {
-                HairlineDivider(modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+                Spacer(modifier = Modifier.height(16.dp))
+                HairlineDivider(modifier = Modifier.padding(bottom = 12.dp))
                 DebugSettingsSlot()
             }
 
@@ -883,32 +792,28 @@ fun SettingsScreen(
         )
     }
 
-    if (showLiteMinutesInputDialog) {
-        NumericLimitDialog(
-            title = "Daily Instagram budget (min)",
-            initialValue = liteMinutesValue,
-            minValue = QuotaSettings.MIN_LITE_MINUTES_LIMIT,
-            maxValue = QuotaSettings.MAX_LITE_MINUTES_LIMIT,
-            onConfirm = { newValue ->
-                liteMinutesValue = newValue
-                onUpdateLiteDailyMinutesLimit(newValue)
-                showLiteMinutesInputDialog = false
-            },
-            onDismiss = { showLiteMinutesInputDialog = false },
-        )
-    }
-
     if (showCalibrationSheet) {
         IslandCalibrationSheet(
             calibration = settings.islandCalibration,
+            watchedCount = quota.watchedCount.takeIf { it > 0 } ?: 14,
+            effectiveLimit = quota.effectiveLimit.coerceAtLeast(1),
+            initialCaution = quota.level == QuotaLevel.APPROACHING_WARNING || quota.level == QuotaLevel.LIMIT_REACHED,
             onUpdateCalibration = onUpdateIslandCalibration,
             onPreviewEnabledChange = onIslandPreviewVisibilityChange,
+            onPreviewCautionChange = onIslandPreviewCautionChange,
             onDismiss = {
                 showCalibrationSheet = false
                 onIslandPreviewVisibilityChange(false)
+                onIslandPreviewCautionChange(false)
             },
         )
     }
+}
+
+@Composable
+private fun SectionGroupEnd() {
+    Spacer(modifier = Modifier.height(24.dp))
+    HairlineDivider()
 }
 
 @Composable
@@ -975,13 +880,16 @@ private fun NumericLimitDialog(
 }
 
 @Composable
-private fun SectionLabel(text: String) {
+private fun SectionLabel(
+    text: String,
+    topPadding: androidx.compose.ui.unit.Dp = 24.dp,
+) {
     val colors = ReelPulseTheme.colors
     Text(
         text = text,
         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
         color = colors.textSecondary,
-        modifier = Modifier.padding(bottom = 10.dp),
+        modifier = Modifier.padding(top = topPadding, bottom = 12.dp),
     )
 }
 
@@ -1008,7 +916,9 @@ private fun EditorialStepperRow(
         Modifier
     }
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {

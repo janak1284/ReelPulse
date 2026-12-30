@@ -1,0 +1,4 @@
+- Unified Dynamic Island calibration preview to match the real in-Reels pill geometry and 80% coral accent.
+- Added raster launcher icon PNG fallbacks across mdpi–xxxhdpi alongside adaptive XML icons.
+- Polished Settings section separation and Onboarding step rhythm, button hierarchy, and pinned footer bar.
+- Expanded opt-in diagnostic buffer to 200 entries, fixed DAY_ROLLOVER loop and 30s settings_changed cache invalidation, and tightened dwell/exit retry handling.

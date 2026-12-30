@@ -15,7 +15,6 @@ import com.reelpulse.app.domain.model.ReelSurfaceType
 import com.reelpulse.app.domain.model.TaperPace
 import com.reelpulse.app.domain.model.ThemeMode
 import com.reelpulse.app.domain.model.TodayDashboardSummary
-import com.reelpulse.app.domain.model.TrackingMode
 import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
 import java.time.YearMonth
@@ -69,8 +68,6 @@ interface ReelRepository {
     suspend fun updateThemeMode(mode: ThemeMode)
     suspend fun updatePulseAt50Enabled(enabled: Boolean)
     suspend fun updateBreathingPauseAt80Enabled(enabled: Boolean)
-    suspend fun updateTrackingMode(mode: TrackingMode)
-    suspend fun updateLiteDailyMinutesLimit(minutes: Int)
     suspend fun updateIslandCalibration(calibration: IslandCalibration)
     suspend fun updateOnboardingCompleted(completed: Boolean)
     suspend fun clearAllHistory()

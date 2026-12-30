@@ -30,11 +30,6 @@ enum class ThemeMode {
     DARK,
 }
 
-enum class TrackingMode {
-    PRECISION_ACCESSIBILITY,
-    LITE_USAGE_STATS,
-}
-
 enum class IslandAnchor(val label: String) {
     AUTO_CUTOUT("Auto"),
     LEFT("Left"),
@@ -93,8 +88,6 @@ data class QuotaSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val pulseAt50Enabled: Boolean = true,
     val breathingPauseAt80Enabled: Boolean = false,
-    val trackingMode: TrackingMode = TrackingMode.PRECISION_ACCESSIBILITY,
-    val liteDailyMinutesLimit: Int = DEFAULT_LITE_MINUTES_LIMIT,
     val islandOffsetXdp: Int = 0,
     val islandOffsetYdp: Int = 0,
     val islandWidthOffsetDp: Int = 0,
@@ -111,9 +104,6 @@ data class QuotaSettings(
     companion object {
         const val DEFAULT_DAILY_LIMIT = 25
         const val DEFAULT_GOAL_FLOOR_LIMIT = 15
-        const val DEFAULT_LITE_MINUTES_LIMIT = 30
-        const val MIN_LITE_MINUTES_LIMIT = 5
-        const val MAX_LITE_MINUTES_LIMIT = 240
         const val BASELINE_DAYS = 7
         const val MIN_GOAL_FLOOR_LIMIT = 5
         const val MAX_GOAL_FLOOR_LIMIT = 150

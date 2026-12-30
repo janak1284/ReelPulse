@@ -1,11 +1,12 @@
 package com.reelpulse.app.ui.settings
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.FrameLayout
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,11 +14,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +25,8 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -34,45 +34,92 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.reelpulse.app.domain.model.IslandAnchor
 import com.reelpulse.app.domain.model.IslandCalibration
+import com.reelpulse.app.domain.model.QuotaLevel
+import com.reelpulse.app.service.AccessibilityOverlayController
+import com.reelpulse.app.service.CutoutGeometryResolver
+import com.reelpulse.app.service.IslandOverlayState
+import com.reelpulse.app.service.ReelPulseAccessibilityService
 import com.reelpulse.app.ui.components.HairlineDivider
 import com.reelpulse.app.ui.components.PrecisionRulerScrubber
 import com.reelpulse.app.ui.components.UnderlineToggle
 import com.reelpulse.app.ui.theme.ReelPulseTheme
 import com.reelpulse.app.ui.theme.RollingCounterText
-import kotlin.math.roundToInt
 
 /**
  * In-app Island Calibration & Live Preview sheet.
  * Strictly borderless editorial DESIGN.md styling:
  * - Elevated modal sheet (surfaceElevated), zero boxed cards.
  * - PrecisionRulerScrubber for X / Y / Width micro-adjustments (-24dp..+24dp).
- * - Live Preview pill rendered directly at the top of the screen while open.
+ * - Delegates live preview directly to [AccessibilityOverlayController]'s shared pill factory
+ *   (and real TYPE_ACCESSIBILITY_OVERLAY when Accessibility is active) so preview matches
+ *   the in-Reels Dynamic Island pixel-for-pixel.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun IslandCalibrationSheet(
     calibration: IslandCalibration,
+    watchedCount: Int = 14,
+    effectiveLimit: Int = 25,
+    initialCaution: Boolean = false,
     onUpdateCalibration: (IslandCalibration) -> Unit,
     onPreviewEnabledChange: (Boolean) -> Unit,
+    onPreviewCautionChange: (Boolean) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val colors = ReelPulseTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var previewEnabled by remember { mutableStateOf(true) }
+    var previewCaution by remember { mutableStateOf(initialCaution) }
+    var usingSystemOverlay by remember { mutableStateOf(false) }
     var offsetX by remember(calibration.offsetXdp) { mutableIntStateOf(calibration.offsetXdp) }
     var offsetY by remember(calibration.offsetYdp) { mutableIntStateOf(calibration.offsetYdp) }
     var widthOffset by remember(calibration.widthOffsetDp) { mutableIntStateOf(calibration.widthOffsetDp) }
     var anchor by remember(calibration.anchor) { mutableStateOf(calibration.anchor) }
+
+    fun currentCalibration() = IslandCalibration(offsetX, offsetY, widthOffset, anchor)
+
+    fun syncOverlayPreview(
+        enabled: Boolean = previewEnabled,
+        cal: IslandCalibration = currentCalibration(),
+        caution: Boolean = previewCaution,
+    ) {
+        if (!enabled) {
+            ReelPulseAccessibilityService.hideIslandCalibrationPreview()
+            usingSystemOverlay = false
+            onPreviewEnabledChange(false)
+            return
+        }
+        val state = IslandOverlayState(
+            watchedCount = watchedCount,
+            effectiveLimit = effectiveLimit,
+            level = if (caution) QuotaLevel.APPROACHING_WARNING else QuotaLevel.UNDER_LIMIT,
+            is80PercentWarning = caution,
+            calibration = cal,
+        )
+        val liveShown = ReelPulseAccessibilityService.showIslandCalibrationPreview(state)
+        usingSystemOverlay = liveShown
+        // When the real WindowManager overlay is active, avoid double-rendering the in-app fallback
+        onPreviewEnabledChange(!liveShown)
+    }
+
+    LaunchedEffect(Unit) {
+        syncOverlayPreview(enabled = true)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            ReelPulseAccessibilityService.hideIslandCalibrationPreview()
+            onPreviewEnabledChange(false)
+        }
+    }
 
     fun pushUpdate(
         x: Int = offsetX,
@@ -80,18 +127,21 @@ fun IslandCalibrationSheet(
         w: Int = widthOffset,
         a: IslandAnchor = anchor,
     ) {
-        onUpdateCalibration(IslandCalibration(x, y, w, a))
+        val next = IslandCalibration(x, y, w, a)
+        onUpdateCalibration(next)
+        syncOverlayPreview(cal = next)
     }
 
     ModalBottomSheet(
         onDismissRequest = {
+            ReelPulseAccessibilityService.hideIslandCalibrationPreview()
             onPreviewEnabledChange(false)
             onDismiss()
         },
         sheetState = sheetState,
         containerColor = colors.surfaceElevated,
         contentColor = colors.textPrimary,
-        scrimColor = Color.Black.copy(alpha = 0.2f),
+        scrimColor = Color.Transparent,
         tonalElevation = 0.dp,
         dragHandle = null,
     ) {
@@ -146,7 +196,11 @@ fun IslandCalibrationSheet(
                         color = colors.textPrimary,
                     )
                     Text(
-                        text = "Show cutout pill at the top of the screen",
+                        text = if (usingSystemOverlay) {
+                            "Showing live cutout overlay"
+                        } else {
+                            "Exact pill geometry at top of screen"
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
                         color = colors.textSecondary,
                     )
@@ -155,7 +209,44 @@ fun IslandCalibrationSheet(
                     checked = previewEnabled,
                     onCheckedChange = { enabled ->
                         previewEnabled = enabled
-                        onPreviewEnabledChange(enabled)
+                        syncOverlayPreview(enabled = enabled)
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = colors.onBrandPrimary,
+                        checkedTrackColor = colors.textPrimary,
+                        checkedBorderColor = colors.textPrimary,
+                        uncheckedThumbColor = colors.textSecondary,
+                        uncheckedTrackColor = Color.Transparent,
+                        uncheckedBorderColor = colors.borderStrong,
+                    ),
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = "Preview 80% caution",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.textPrimary,
+                    )
+                    Text(
+                        text = "Verify coral accent contrast at threshold",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+                        color = colors.textSecondary,
+                    )
+                }
+                Switch(
+                    checked = previewCaution,
+                    onCheckedChange = { caution ->
+                        previewCaution = caution
+                        onPreviewCautionChange(caution)
+                        syncOverlayPreview(caution = caution)
                     },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = colors.onBrandPrimary,
@@ -191,7 +282,10 @@ fun IslandCalibrationSheet(
             CalibrationRulerSection(
                 label = "Horizontal offset (X)",
                 value = offsetX,
-                onValueChange = { offsetX = it },
+                onValueChange = {
+                    offsetX = it
+                    syncOverlayPreview(cal = IslandCalibration(it, offsetY, widthOffset, anchor))
+                },
                 onValueFinished = { pushUpdate(x = it) },
             )
 
@@ -199,7 +293,10 @@ fun IslandCalibrationSheet(
             CalibrationRulerSection(
                 label = "Vertical offset (Y)",
                 value = offsetY,
-                onValueChange = { offsetY = it },
+                onValueChange = {
+                    offsetY = it
+                    syncOverlayPreview(cal = IslandCalibration(offsetX, it, widthOffset, anchor))
+                },
                 onValueFinished = { pushUpdate(y = it) },
             )
 
@@ -207,7 +304,10 @@ fun IslandCalibrationSheet(
             CalibrationRulerSection(
                 label = "Cutout bridge width",
                 value = widthOffset,
-                onValueChange = { widthOffset = it },
+                onValueChange = {
+                    widthOffset = it
+                    syncOverlayPreview(cal = IslandCalibration(offsetX, offsetY, it, anchor))
+                },
                 onValueFinished = { pushUpdate(w = it) },
             )
         }
@@ -252,67 +352,62 @@ private fun CalibrationRulerSection(
 }
 
 /**
- * In-activity flat cutout pill preview rendered at the top of the screen while
- * Island Calibration is open (used when Accessibility is off or for instant feedback).
+ * Unified in-app Dynamic Island preview fallback rendered when the Accessibility Service is off.
+ * Delegates directly to [AccessibilityOverlayController.createCompactPillParts] and
+ * [CutoutGeometryResolver.resolve] so dimensions, corner radius, typography, padding,
+ * bridge width, border, fill, X/Y offset, anchor, and coral accent match the real in-Reels pill 1:1.
  */
 @Composable
 fun InAppIslandPreviewPill(
     calibration: IslandCalibration,
     watchedCount: Int = 14,
+    effectiveLimit: Int = 25,
     isCaution: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val maxX = (LocalWindowInfo.current.containerSize.width / 2).coerceAtLeast(1)
-    val baseAlign = when (calibration.anchor) {
-        IslandAnchor.LEFT -> Alignment.TopStart
-        IslandAnchor.RIGHT -> Alignment.TopEnd
-        IslandAnchor.AUTO_CUTOUT, IslandAnchor.CENTER -> Alignment.TopCenter
+    val overlayState = remember(calibration, watchedCount, effectiveLimit, isCaution) {
+        IslandOverlayState(
+            watchedCount = watchedCount,
+            effectiveLimit = effectiveLimit,
+            level = if (isCaution) QuotaLevel.APPROACHING_WARNING else QuotaLevel.UNDER_LIMIT,
+            is80PercentWarning = isCaution,
+            calibration = calibration,
+        )
     }
-    val horizontalPad = when (calibration.anchor) {
-        IslandAnchor.LEFT, IslandAnchor.RIGHT -> 16.dp
-        else -> 0.dp
-    }
-    val bridgeWidth = (28 + calibration.widthOffsetDp).coerceIn(8, 84)
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(top = 4.dp, start = horizontalPad, end = horizontalPad),
-        contentAlignment = baseAlign,
-    ) {
-        Row(
-            modifier = Modifier
-                .offset {
-                    IntOffset(
-                        x = calibration.offsetXdp.dp.toPx().roundToInt().coerceIn(-maxX, maxX),
-                        y = calibration.offsetYdp.dp.toPx().roundToInt(),
-                    )
-                }
-                .height(26.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(Color(0xFF09090B))
-                .border(1.dp, Color(0xFF222226), RoundedCornerShape(999.dp))
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Text(
-                text = watchedCount.toString(),
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Bold,
-                ),
-                color = if (isCaution) Color(0xFFE5484D) else Color(0xFFF4F4F5),
+    AndroidView(
+        modifier = modifier.fillMaxWidth(),
+        factory = { ctx ->
+            FrameLayout(ctx).apply {
+                clipChildren = false
+                clipToPadding = false
+            }
+        },
+        update = { container ->
+            val wm = container.context.getSystemService(WindowManager::class.java) ?: return@AndroidView
+            val geometry = CutoutGeometryResolver.resolve(container.context, wm, calibration)
+            val density = container.context.resources.displayMetrics.density
+            val parts = AccessibilityOverlayController.createCompactPillParts(
+                context = container.context,
+                state = overlayState,
+                geometry = geometry,
             )
-            Spacer(modifier = Modifier.width(bridgeWidth.dp))
-            Text(
-                text = "reels",
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Bold,
-                ),
-                color = Color(0xFFF4F4F5),
+            parts.capsule.measure(
+                View.MeasureSpec.makeMeasureSpec(geometry.screenWidthPx, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(geometry.islandHeightPx, View.MeasureSpec.EXACTLY),
             )
-        }
-    }
+            val minWidthPx = (AccessibilityOverlayController.MIN_PILL_WIDTH_DP * density.coerceAtLeast(1f)).toInt()
+            val measuredWidth = parts.capsule.measuredWidth.coerceAtLeast(minWidthPx)
+            val startX = AccessibilityOverlayController.computePillStartX(geometry, measuredWidth, density)
+
+            container.removeAllViews()
+            val lp = FrameLayout.LayoutParams(measuredWidth, geometry.islandHeightPx).apply {
+                gravity = Gravity.TOP or Gravity.START
+                leftMargin = startX
+                topMargin = geometry.islandTopPx
+            }
+            container.addView(parts.capsule, lp)
+            container.minimumHeight = geometry.islandTopPx + geometry.islandHeightPx + (8 * density).toInt()
+        },
+    )
 }

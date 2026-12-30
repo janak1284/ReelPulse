@@ -32,7 +32,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run verification tests
+      - name: Run verification tests and lint
         run: ./gradlew testDebugUnitTest lintDebug --no-daemon
 
       - name: Decode signing keystore (when configured)
@@ -56,7 +56,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew assembleRelease --no-daemon --stacktrace
 
-      - name: Prepare release artifacts & SHA256SUMS
+      - name: Prepare release artifacts, checksums & release notes
         run: |
           mkdir -p release-dist
           TAG="${GITHUB_REF_NAME:-dev}"
@@ -66,13 +66,39 @@ jobs:
             exit 1
           fi
           if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
-            OUT_NAME="reelpulse-${TAG}.apk"
+            OUT_NAME="ReelPulse-${TAG}.apk"
           else
-            OUT_NAME="reelpulse-${TAG}-unsigned.apk"
+            OUT_NAME="ReelPulse-${TAG}-unsigned.apk"
           fi
           cp "$APK_SRC" "release-dist/${OUT_NAME}"
           (cd release-dist && sha256sum "${OUT_NAME}" > SHA256SUMS.txt)
           cat release-dist/SHA256SUMS.txt
+
+          cat > release-dist/RELEASE_BODY.md <<EOF
+          ### Installation
+
+          > **Play Protect Note:** Google Play Protect's Enhanced Fraud Protection blocks browser/messaging-sideloaded APKs that declare \`BIND_ACCESSIBILITY_SERVICE\` or \`BIND_NOTIFICATION_LISTENER_SERVICE\`, even though ReelPulse declares **zero \`INTERNET\` permission** and is 100% open source.
+
+          1. **Obtainium (Recommended — Auto Signed Updates):** Add \`https://github.com/janak1284/ReelPulse\` in Obtainium.
+          2. **ADB from Computer (Keeps Play Protect On):**
+             \`\`\`bash
+             sha256sum -c SHA256SUMS.txt
+             adb install -r ${OUT_NAME}
+             \`\`\`
+          3. **Temporary Play Protect Pause (Phone Only):** Pause **Scan apps with Play Protect** in Play Store → install \`${OUT_NAME}\` → immediately re-enable Play Protect.
+
+          ### Verification
+
+          Official release signing certificate fingerprint:
+          \`\`\`text
+          SHA-256: f0e7d72a3222d7e29c74ecd07abfa43057871f1fee23fdcf5ecf3f49c4267c8e
+          \`\`\`
+
+          Verify the download checksum before installing:
+          \`\`\`bash
+          sha256sum -c SHA256SUMS.txt
+          \`\`\`
+          EOF
 
       - name: Clean up temporary keystore
         if: always()
@@ -103,6 +129,7 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          body_path: release-dist/RELEASE_BODY.md
           generate_release_notes: true
           files: |
             release-dist/*.apk

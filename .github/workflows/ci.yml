@@ -34,15 +34,25 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Verify zero INTERNET permission in manifest
+      - name: Run unit tests, lint, and assemble debug APK
+        run: ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon --stacktrace
+
+      - name: Verify zero INTERNET and zero PACKAGE_USAGE_STATS permissions
         run: |
-          if grep -qi "android\.permission\.INTERNET" app/src/main/AndroidManifest.xml; then
+          MERGED_MANIFEST="app/build/intermediates/merged_manifests/debug/processDebugManifest/AndroidManifest.xml"
+          test -f "$MERGED_MANIFEST" || { echo "ERROR: Missing merged manifest at $MERGED_MANIFEST"; exit 1; }
+
+          if grep -qi "android\.permission\.INTERNET" "$MERGED_MANIFEST"; then
             echo "ERROR: INTERNET permission is forbidden in ReelPulse."
             exit 1
           fi
 
-      - name: Run unit tests, lint, and assemble debug APK
-        run: ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon --stacktrace
+          if grep -qi "PACKAGE_USAGE_STATS" "$MERGED_MANIFEST"; then
+            echo "ERROR: PACKAGE_USAGE_STATS must NOT exist in ReelPulse."
+            exit 1
+          fi
+
+          echo "PASS: Zero INTERNET and zero PACKAGE_USAGE_STATS verified."
 
       - name: Upload Lint report on failure
         if: failure()

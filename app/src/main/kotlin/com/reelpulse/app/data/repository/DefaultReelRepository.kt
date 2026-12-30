@@ -27,7 +27,6 @@ import com.reelpulse.app.domain.model.SessionDetailRecord
 import com.reelpulse.app.domain.model.TaperPace
 import com.reelpulse.app.domain.model.ThemeMode
 import com.reelpulse.app.domain.model.TodayDashboardSummary
-import com.reelpulse.app.domain.model.TrackingMode
 import com.reelpulse.app.domain.quota.AdaptiveQuotaEngine
 import com.reelpulse.app.domain.quota.AdaptiveResolution
 import com.reelpulse.app.domain.quota.DayQuotaOutcome
@@ -1000,17 +999,6 @@ class DefaultReelRepository @Inject constructor(
     override suspend fun updateBreathingPauseAt80Enabled(enabled: Boolean) {
         val current = prefsStore.settingsFlow.first()
         prefsStore.saveSettings(current.copy(breathingPauseAt80Enabled = enabled))
-    }
-
-    override suspend fun updateTrackingMode(mode: TrackingMode) {
-        val current = prefsStore.settingsFlow.first()
-        prefsStore.saveSettings(current.copy(trackingMode = mode))
-    }
-
-    override suspend fun updateLiteDailyMinutesLimit(minutes: Int) {
-        val current = prefsStore.settingsFlow.first()
-        val clamped = minutes.coerceIn(QuotaSettings.MIN_LITE_MINUTES_LIMIT, QuotaSettings.MAX_LITE_MINUTES_LIMIT)
-        prefsStore.saveSettings(current.copy(liteDailyMinutesLimit = clamped))
     }
 
     override suspend fun updateIslandCalibration(calibration: IslandCalibration) {

@@ -7,9 +7,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -23,6 +25,8 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -40,6 +44,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.reelpulse.app.domain.model.QuotaSettings
 import com.reelpulse.app.domain.quota.QuotaPolicyEngine
@@ -52,11 +59,78 @@ import com.reelpulse.app.ui.components.PrimaryButton
 import com.reelpulse.app.ui.components.SecondaryButton
 import com.reelpulse.app.ui.theme.ReelPulseMotion
 import com.reelpulse.app.ui.theme.ReelPulseTheme
+import com.reelpulse.app.ui.theme.pressScale
 import com.reelpulse.app.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.delay
 
 /**
- * Borderless elevated modal sheets adhering to the monochrome editorial DESIGN.md.
+ * Consistent flat secondary action button for Onboarding steps:
+ * 48dp height, 12dp radius, flat surfaceSecondary fill, Primary Ink text.
+ */
+@Composable
+private fun SetupActionButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = ReelPulseTheme.colors
+    val interactionSource = remember { MutableInteractionSource() }
+    Button(
+        onClick = onClick,
+        interactionSource = interactionSource,
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .pressScale(interactionSource),
+        shape = RoundedCornerShape(12.dp),
+        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = colors.surfaceSecondary,
+            contentColor = colors.textPrimary,
+        ),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun SetupStepHeader(
+    title: String,
+    statusText: String? = null,
+) {
+    val colors = ReelPulseTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.textPrimary,
+            modifier = Modifier.weight(1f).padding(end = 12.dp),
+        )
+        if (statusText != null) {
+            Text(
+                text = statusText,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                color = colors.textSecondary,
+            )
+        }
+    }
+}
+
+/**
+ * Borderless elevated modal setup sheet adhering to the monochrome editorial DESIGN.md.
+ * - Consistent 24dp vertical rhythm around each 0.5dp hairline divider.
+ * - Flat 48dp / 12dp secondary action buttons; solid Primary Ink reserved exclusively
+ *   for the primary incomplete setup step.
+ * - Pinned bottom bar separated by a 0.5dp hairline holding Done / Dismiss.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,11 +145,10 @@ fun SetupGuideBottomSheet(
         oemLabel = "Android",
     ),
     onRefreshPermissions: () -> Unit = {},
-    onSelectLiteMode: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val colors = ReelPulseTheme.colors
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val notificationLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -89,206 +162,204 @@ fun SetupGuideBottomSheet(
         tonalElevation = 0.dp,
         dragHandle = null,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 24.dp),
-        ) {
-            Text(
-                text = "Enable Instagram-Only Tracking",
-                style = MaterialTheme.typography.headlineLarge,
-                color = colors.textPrimary,
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "Runs only while Instagram is on screen. Zero standby battery and zero internet.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.textSecondary,
-            )
-
-            Spacer(modifier = Modifier.height(20.dp))
-            HairlineDivider()
-
-            Column(modifier = Modifier.padding(vertical = 16.dp)) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 24.dp),
+            ) {
                 Text(
-                    text = "1. Allow restricted settings",
-                    style = MaterialTheme.typography.titleMedium,
+                    text = "Enable Instagram-Only Tracking",
+                    style = MaterialTheme.typography.headlineLarge,
                     color = colors.textPrimary,
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "On Android 13–16 sideloads: tap ReelPulse in Accessibility Settings once → dismiss the Restricted dialog → open App Info → ⋮ → Allow restricted settings.",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "Runs only while Instagram is on screen. Zero standby battery and zero internet.",
+                    style = MaterialTheme.typography.bodyMedium,
                     color = colors.textSecondary,
                 )
-                Spacer(modifier = Modifier.height(8.dp))
-                SecondaryButton(
-                    text = "Open App Info",
-                    onClick = {
-                        AccessibilityServiceStatus.launchSafely(
-                            context,
-                            AccessibilityServiceStatus.openAppDetailsForRestrictedSettings(context),
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
 
-            HairlineDivider()
+                Spacer(modifier = Modifier.height(24.dp))
+                HairlineDivider()
 
-            Column(modifier = Modifier.padding(vertical = 16.dp)) {
-                Text(
-                    text = "2. Turn on Accessibility Service",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.textPrimary,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Enable ReelPulse Reel Counter under Installed services.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary,
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                PrimaryButton(
-                    text = if (accessibilityEnabled) "Service Active" else "Open Accessibility",
-                    onClick = {
-                        AccessibilityServiceStatus.launchSafely(
-                            context,
-                            AccessibilityServiceStatus.openAccessibilitySettings(context),
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-
-            HairlineDivider()
-
-            Column(modifier = Modifier.padding(vertical = 16.dp)) {
-                Text(
-                    text = "3. Live Updates & coexistence",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.textPrimary,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Optional notifications and island detection near the camera cutout.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary,
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (!postNotificationsGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        SecondaryButton(
-                            text = "Notifications",
-                            onClick = { notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
-                            modifier = Modifier.weight(1f),
-                            contentColor = colors.accent,
-                        )
-                    }
-                    SecondaryButton(
-                        text = if (promotedLiveUpdatesAllowed) "Live Updates On" else "Live Updates",
+                // Step 1
+                Column(modifier = Modifier.padding(vertical = 24.dp)) {
+                    SetupStepHeader(title = "1. Allow restricted settings")
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "On Android 13–16 sideloads: tap ReelPulse in Accessibility Settings once → dismiss the Restricted dialog → open App Info → ⋮ → Allow restricted settings.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    SetupActionButton(
+                        text = "Open App Info",
                         onClick = {
                             AccessibilityServiceStatus.launchSafely(
                                 context,
-                                AccessibilityServiceStatus.openPromotedNotificationSettings(context),
+                                AccessibilityServiceStatus.openAppDetailsForRestrictedSettings(context),
                             )
                         },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                SecondaryButton(
-                    text = if (notificationListenerEnabled) "Coexistence Active" else "Detect Other Islands",
-                    onClick = {
-                        AccessibilityServiceStatus.launchSafely(
-                            context,
-                            AccessibilityServiceStatus.openNotificationListenerSettings(context),
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-
-            HairlineDivider()
-
-            Column(modifier = Modifier.padding(vertical = 16.dp)) {
-                Text(
-                    text = "4. Battery resilience (${batteryHealth.oemLabel})",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.textPrimary,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = if (batteryHealth.needsAttention) {
-                        "Set battery usage to Unrestricted so tracking stays active between sessions."
-                    } else {
-                        "Unrestricted battery is active."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary,
-                )
-                if (batteryHealth.needsAttention) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    SecondaryButton(
-                        text = "Allow Unrestricted Battery",
-                        onClick = { ServiceHealthMonitor.launchBatterySettingsSafely(context) },
                         modifier = Modifier.fillMaxWidth(),
-                        contentColor = colors.accent,
                     )
                 }
-            }
 
-            HairlineDivider()
+                HairlineDivider()
 
-            Column(modifier = Modifier.padding(vertical = 16.dp)) {
-                Text(
-                    text = "5. Banking & UPI apps",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.textPrimary,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Some Indian banking and UPI apps block access when any Accessibility Service is enabled. Add the 1-tap Pause tile to turn tracking off before paying, or switch to Lite Mode (Usage Access only).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary,
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    SecondaryButton(
+                // Step 2
+                Column(modifier = Modifier.padding(vertical = 24.dp)) {
+                    SetupStepHeader(
+                        title = "2. Turn on Accessibility Service",
+                        statusText = if (accessibilityEnabled) "Active" else null,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Enable ReelPulse Reel Counter under Installed services.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                    )
+                    if (!accessibilityEnabled) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        PrimaryButton(
+                            text = "Enable Accessibility Service",
+                            onClick = {
+                                AccessibilityServiceStatus.launchSafely(
+                                    context,
+                                    AccessibilityServiceStatus.openAccessibilitySettings(context),
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+
+                HairlineDivider()
+
+                // Step 3
+                Column(modifier = Modifier.padding(vertical = 24.dp)) {
+                    val allNotifActive = (postNotificationsGranted || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) &&
+                        promotedLiveUpdatesAllowed && notificationListenerEnabled
+                    SetupStepHeader(
+                        title = "3. Live Updates & coexistence",
+                        statusText = if (allNotifActive) "On" else null,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Optional notifications and island detection near the camera cutout.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                    )
+                    val needsNotifPerm = !postNotificationsGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                    if (needsNotifPerm || !promotedLiveUpdatesAllowed || !notificationListenerEnabled) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (needsNotifPerm) {
+                                SetupActionButton(
+                                    text = "Allow Notifications",
+                                    onClick = { notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            if (!promotedLiveUpdatesAllowed) {
+                                SetupActionButton(
+                                    text = "Enable Live Updates",
+                                    onClick = {
+                                        AccessibilityServiceStatus.launchSafely(
+                                            context,
+                                            AccessibilityServiceStatus.openPromotedNotificationSettings(context),
+                                        )
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            if (!notificationListenerEnabled) {
+                                SetupActionButton(
+                                    text = "Detect Other Islands",
+                                    onClick = {
+                                        AccessibilityServiceStatus.launchSafely(
+                                            context,
+                                            AccessibilityServiceStatus.openNotificationListenerSettings(context),
+                                        )
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                HairlineDivider()
+
+                // Step 4
+                Column(modifier = Modifier.padding(vertical = 24.dp)) {
+                    SetupStepHeader(
+                        title = "4. Battery resilience (${batteryHealth.oemLabel})",
+                        statusText = if (!batteryHealth.needsAttention) "Active" else null,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = if (batteryHealth.needsAttention) {
+                            "Set battery usage to Unrestricted so tracking stays active between sessions."
+                        } else {
+                            "Unrestricted battery is active."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                    )
+                    if (batteryHealth.needsAttention) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        SetupActionButton(
+                            text = "Allow Unrestricted Battery",
+                            onClick = { ServiceHealthMonitor.launchBatterySettingsSafely(context) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+
+                HairlineDivider()
+
+                // Step 5
+                Column(modifier = Modifier.padding(top = 24.dp)) {
+                    SetupStepHeader(title = "5. Banking & UPI apps")
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Some Indian banking and UPI apps block access when any Accessibility Service is enabled. Add the 1-tap Pause tile to turn tracking off before paying.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    SetupActionButton(
                         text = "Add pause tile",
                         onClick = { BankingPauseTileService.requestAddTile(context) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    SecondaryButton(
-                        text = "Use Lite mode",
-                        onClick = {
-                            onSelectLiteMode()
-                            onDismiss()
-                        },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
-            TextButton(
-                onClick = onDismiss,
+            // Pinned Bottom Bar separated by 0.5dp hairline
+            HairlineDivider()
+            Row(
                 modifier = Modifier
-                    .align(Alignment.End)
-                    .heightIn(min = 48.dp),
+                    .fillMaxWidth()
+                    .background(colors.surfaceElevated)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = if (accessibilityEnabled) "Done" else "Dismiss for Now",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.textSecondary,
-                )
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(
+                        text = if (accessibilityEnabled) "Done" else "Dismiss for Now",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                        color = colors.textPrimary,
+                    )
+                }
             }
         }
     }

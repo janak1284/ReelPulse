@@ -23,15 +23,12 @@ import com.reelpulse.app.domain.model.QuotaSettings
 import com.reelpulse.app.domain.model.TaperPace
 import com.reelpulse.app.domain.model.ThemeMode
 import com.reelpulse.app.domain.model.TodayDashboardSummary
-import com.reelpulse.app.domain.model.TrackingMode
 import com.reelpulse.app.domain.repository.ReelRepository
 import com.reelpulse.app.service.AccessibilityServiceStatus
 import com.reelpulse.app.service.BatteryHealthStatus
-import com.reelpulse.app.service.LiteUsageSnapshot
 import com.reelpulse.app.service.LiveUpdateIslandPublisher
 import com.reelpulse.app.service.ServiceDiagnosticsLog
 import com.reelpulse.app.service.ServiceHealthMonitor
-import com.reelpulse.app.service.UsageStatsInstagramTracker
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -82,7 +79,6 @@ data class ReelPulseUiState(
     ),
     val totalEventCount: Long = 0L,
     val accessibilityEnabled: Boolean = false,
-    val usageAccessGranted: Boolean = false,
     val postNotificationsGranted: Boolean = true,
     val promotedLiveUpdatesAllowed: Boolean = false,
     val notificationListenerEnabled: Boolean = false,
@@ -226,13 +222,6 @@ class ReelPulseViewModel @Inject constructor(
     private val accessibilityEnabledFlow = MutableStateFlow(
         AccessibilityServiceStatus.isServiceEnabled(appContext)
     )
-    private val usageAccessGrantedFlow = MutableStateFlow(
-        UsageStatsInstagramTracker.hasUsageStatsPermission(appContext)
-    )
-    private val _liteUsageSnapshot = MutableStateFlow(
-        LiteUsageSnapshot(hasPermission = usageAccessGrantedFlow.value)
-    )
-    val liteUsageSnapshot: StateFlow<LiteUsageSnapshot> = _liteUsageSnapshot.asStateFlow()
     private val batteryHealthFlow = MutableStateFlow(
         ServiceHealthMonitor.evaluate(appContext)
     )
@@ -251,15 +240,11 @@ class ReelPulseViewModel @Inject constructor(
         repository.observeTotalEventCount(),
         combine(
             combine(accessibilityEnabledFlow, notificationStatusFlow) { a11y, notif -> a11y to notif },
-            combine(
-                combine(batteryHealthFlow, usageAccessGrantedFlow) { battery, usage -> battery to usage },
-                diagnosticsLog.recentTransitions,
-            ) { batteryAndUsage, transitions -> batteryAndUsage to transitions.size },
+            combine(batteryHealthFlow, diagnosticsLog.recentTransitions) { battery, transitions -> battery to transitions.size },
         ) { a11yAndNotif, batteryAndLogs -> a11yAndNotif to batteryAndLogs },
-    ) { settings, today, analytics, totalEvents, (a11yAndNotif, batteryUsageAndLogs) ->
+    ) { settings, today, analytics, totalEvents, (a11yAndNotif, batteryAndLogs) ->
         val (a11yEnabled, notifStatus) = a11yAndNotif
-        val (batteryAndUsage, logCount) = batteryUsageAndLogs
-        val (batteryHealth, usageGranted) = batteryAndUsage
+        val (batteryHealth, logCount) = batteryAndLogs
         diagnosticsLog.setEnabled(settings.diagnosticLoggingEnabled)
         ReelPulseUiState(
             isLoading = false,
@@ -268,7 +253,6 @@ class ReelPulseViewModel @Inject constructor(
             analytics = analytics,
             totalEventCount = totalEvents,
             accessibilityEnabled = a11yEnabled,
-            usageAccessGranted = usageGranted,
             postNotificationsGranted = notifStatus.first,
             promotedLiveUpdatesAllowed = notifStatus.second,
             notificationListenerEnabled = notifStatus.third,
@@ -295,36 +279,17 @@ class ReelPulseViewModel @Inject constructor(
             if (_todayDate.value != today) {
                 _todayDate.value = today
             }
-            if (resolved.trackingMode == TrackingMode.LITE_USAGE_STATS) {
-                refreshLiteUsage(resolved.resetHour)
-            }
         }
     }
 
     fun refreshAccessibilityStatus() {
         accessibilityEnabledFlow.value = AccessibilityServiceStatus.isServiceEnabled(appContext)
-        usageAccessGrantedFlow.value = UsageStatsInstagramTracker.hasUsageStatsPermission(appContext)
         batteryHealthFlow.value = ServiceHealthMonitor.evaluate(appContext)
         notificationStatusFlow.value = Triple(
             liveUpdatePublisher.hasPostNotificationsPermission(),
             liveUpdatePublisher.canPostPromotedNotifications(),
             AccessibilityServiceStatus.isNotificationListenerEnabled(appContext),
         )
-        if (uiState.value.settings.trackingMode == TrackingMode.LITE_USAGE_STATS) {
-            refreshLiteUsage(uiState.value.settings.resetHour)
-        }
-    }
-
-    private fun refreshLiteUsage(resetHour: Int) {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val snapshot = UsageStatsInstagramTracker.queryRecentUsage(
-                context = appContext,
-                resetHour = resetHour,
-                daysBack = 365,
-            )
-            usageAccessGrantedFlow.value = snapshot.hasPermission
-            _liteUsageSnapshot.value = snapshot
-        }
     }
 
     fun requestDailyLimitChange(newLimit: Int) {
@@ -415,21 +380,6 @@ class ReelPulseViewModel @Inject constructor(
     fun updateBreathingPauseAt80Enabled(enabled: Boolean) {
         viewModelScope.launch {
             repository.updateBreathingPauseAt80Enabled(enabled)
-        }
-    }
-
-    fun updateTrackingMode(mode: TrackingMode) {
-        viewModelScope.launch {
-            repository.updateTrackingMode(mode)
-            if (mode == TrackingMode.LITE_USAGE_STATS) {
-                refreshLiteUsage(uiState.value.settings.resetHour)
-            }
-        }
-    }
-
-    fun updateLiteDailyMinutesLimit(minutes: Int) {
-        viewModelScope.launch {
-            repository.updateLiteDailyMinutesLimit(minutes)
         }
     }
 

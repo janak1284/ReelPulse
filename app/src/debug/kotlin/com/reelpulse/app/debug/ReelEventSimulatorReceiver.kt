@@ -6,12 +6,10 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.reelpulse.app.domain.model.ReelSurfaceType
-import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 /**
  * Debug-only BroadcastReceiver enabling deterministic Reel simulation over ADB:
@@ -23,15 +21,12 @@ import javax.inject.Inject
  *   --es scenario normal_watch --ei count 3 --el dwell_ms 8000
  * ```
  */
-@AndroidEntryPoint
 class ReelEventSimulatorReceiver : BroadcastReceiver() {
-
-    @Inject
-    lateinit var simulator: ReelEventSimulator
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ReelEventSimulator.ACTION_SIMULATE_REEL) return
 
+        val simulator = ReelEventSimulator.get(context)
         val pendingResult = goAsync()
         val scenario = intent.getStringExtra(ReelEventSimulator.EXTRA_SCENARIO)
             ?: ReelEventSimulator.SCENARIO_NORMAL_WATCH

@@ -32,10 +32,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.reelpulse.app.domain.model.IslandCalibration
 import com.reelpulse.app.ui.components.DestructiveButton
 import com.reelpulse.app.ui.components.HairlineDivider
 import com.reelpulse.app.ui.components.PrimaryButton
 import com.reelpulse.app.ui.components.SecondaryButton
+import com.reelpulse.app.ui.settings.InAppIslandPreviewPill
 import com.reelpulse.app.ui.theme.ReelPulseTheme
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.launch
@@ -51,12 +53,7 @@ fun DebugSettingsSlot(
 ) {
     val context = LocalContext.current
     val simulator = remember(context) {
-        runCatching {
-            EntryPointAccessors.fromApplication(
-                context.applicationContext,
-                DebugHarnessEntryPoint::class.java,
-            ).reelEventSimulator()
-        }.getOrNull()
+        runCatching { ReelEventSimulator.get(context) }.getOrNull()
     } ?: return
 
     val seeder = remember(context) {
@@ -172,12 +169,7 @@ fun DebugIslandPreviewSlot(
 ) {
     val context = LocalContext.current
     val simulator = remember(context) {
-        runCatching {
-            EntryPointAccessors.fromApplication(
-                context.applicationContext,
-                DebugHarnessEntryPoint::class.java,
-            ).reelEventSimulator()
-        }.getOrNull()
+        runCatching { ReelEventSimulator.get(context) }.getOrNull()
     } ?: return
 
     val status by simulator.status.collectAsStateWithLifecycle()
@@ -194,31 +186,14 @@ fun DebugIslandPreviewSlot(
             Box(
                 modifier = modifier
                     .fillMaxWidth()
-                    .padding(top = 4.dp),
-                contentAlignment = Alignment.TopCenter,
+                    .clickable(onClick = dismiss),
             ) {
-                Row(
-                    modifier = Modifier
-                        .height(26.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Color(0xFF09090B))
-                        .border(1.dp, Color(0xFF222226), RoundedCornerShape(999.dp))
-                        .clickable(onClick = dismiss)
-                        .padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "14",
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Bold),
-                        color = Color(0xFFF4F4F5),
-                    )
-                    Spacer(modifier = Modifier.width(28.dp))
-                    Text(
-                        text = "reels",
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Bold),
-                        color = Color(0xFFF4F4F5),
-                    )
-                }
+                InAppIslandPreviewPill(
+                    calibration = IslandCalibration(),
+                    watchedCount = 14,
+                    effectiveLimit = 25,
+                    isCaution = false,
+                )
             }
         }
 

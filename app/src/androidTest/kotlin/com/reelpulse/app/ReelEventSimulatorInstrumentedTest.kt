@@ -2,11 +2,9 @@ package com.reelpulse.app
 
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.reelpulse.app.debug.DebugHarnessEntryPoint
 import com.reelpulse.app.debug.ReelEventSimulator
 import com.reelpulse.app.domain.model.QuotaLevel
 import com.reelpulse.app.service.ActiveLiveAlertRegistry
-import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -25,10 +23,7 @@ class ReelEventSimulatorInstrumentedTest {
     fun setUp() {
         runBlocking {
             val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-            simulator = EntryPointAccessors.fromApplication(
-                context,
-                DebugHarnessEntryPoint::class.java,
-            ).reelEventSimulator()
+            simulator = ReelEventSimulator.get(context)
             simulator.runScenario(ReelEventSimulator.SCENARIO_RESET_TODAY)
         }
     }

@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -37,13 +38,7 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import com.reelpulse.app.core.time.LogicalDayCalculator
 import com.reelpulse.app.debug.DebugIslandPreviewSlot
-import com.reelpulse.app.domain.model.CalendarDaySummary
-import com.reelpulse.app.domain.model.DayStatus
-import com.reelpulse.app.domain.model.DwellDistribution
-import com.reelpulse.app.domain.model.MonthDayBarPoint
-import com.reelpulse.app.domain.model.MonthInsights
-import com.reelpulse.app.domain.model.MonthSummary
-import com.reelpulse.app.domain.model.TrackingMode
+import com.reelpulse.app.domain.model.QuotaLevel
 import com.reelpulse.app.ui.history.HistoryScreen
 import com.reelpulse.app.ui.home.HomeScreen
 import com.reelpulse.app.ui.main.ReelPulseViewModel
@@ -74,8 +69,6 @@ fun ReelPulseAppShell(
     val insightsYear by viewModel.insightsYear.collectAsStateWithLifecycle()
     val insightsYearData by viewModel.insightsYearData.collectAsStateWithLifecycle()
     val insightsYearDays by viewModel.insightsYearDays.collectAsStateWithLifecycle()
-    val liteSnapshot by viewModel.liteUsageSnapshot.collectAsStateWithLifecycle()
-    val isLiteMode = state.settings.trackingMode == TrackingMode.LITE_USAGE_STATS
 
     val colors = ReelPulseTheme.colors
     val reducedMotion = rememberReducedMotion()
@@ -87,6 +80,7 @@ fun ReelPulseAppShell(
     var showSetupSheet by remember { mutableStateOf(false) }
     var showSnoozeSheet by remember { mutableStateOf(openSnoozeInitially) }
     var showIslandCalibrationPreview by remember { mutableStateOf(false) }
+    var calibrationPreviewCaution by remember { mutableStateOf(false) }
 
     val today = remember(state.settings.resetHour, state.todaySummary.quotaState.logicalDay) {
         LogicalDayCalculator.logicalDayFor(
@@ -179,16 +173,9 @@ fun ReelPulseAppShell(
                 },
                 entryProvider = entryProvider {
                     entry<ReelPulseRoute.Home> {
-                        val effectiveHomeDetail = remember(isLiteMode, todayDetail, liteSnapshot, today, state.settings.liteDailyMinutesLimit) {
-                            if (isLiteMode) {
-                                liteSnapshot.toDayDetail(today, state.settings.liteDailyMinutesLimit, today)
-                            } else {
-                                todayDetail
-                            }
-                        }
                         HomeScreen(
                             today = today,
-                            dayDetail = effectiveHomeDetail,
+                            dayDetail = todayDetail,
                             accessibilityEnabled = state.accessibilityEnabled,
                             batteryHealth = state.batteryHealth,
                             resetHour = state.settings.resetHour,
@@ -204,8 +191,6 @@ fun ReelPulseAppShell(
                             },
                             onOpenSetup = { showSetupSheet = true },
                             onOpenSnooze = { showSnoozeSheet = true },
-                            trackingMode = state.settings.trackingMode,
-                            usageAccessGranted = state.usageAccessGranted,
                         )
                     }
 
@@ -215,96 +200,20 @@ fun ReelPulseAppShell(
                             viewModel.setDisplayedMonth(ym)
                             viewModel.setInsightsYear(route.year)
                         }
-                        val effectiveSelectedDetail = remember(isLiteMode, selectedDayDetail, liteSnapshot, selectedDate, today, state.settings.liteDailyMinutesLimit) {
-                            if (isLiteMode) {
-                                liteSnapshot.toDayDetail(selectedDate, state.settings.liteDailyMinutesLimit, today)
-                            } else {
-                                selectedDayDetail
-                            }
-                        }
-                        val effectiveYearDays = remember(isLiteMode, insightsYearDays, liteSnapshot, insightsYear, today, state.settings.liteDailyMinutesLimit) {
-                            if (isLiteMode) {
-                                val jan1 = java.time.LocalDate.of(insightsYear, 1, 1)
-                                (0 until jan1.lengthOfYear()).map { off ->
-                                    liteSnapshot.toCalendarDay(jan1.plusDays(off.toLong()), state.settings.liteDailyMinutesLimit, today)
-                                }
-                            } else {
-                                insightsYearDays
-                            }
-                        }
-                        val effectiveYearSummaries = remember(isLiteMode, insightsYearData, effectiveYearDays, insightsYear) {
-                            if (isLiteMode) {
-                                (1..12).map { m ->
-                                    val ym = YearMonth.of(insightsYear, m)
-                                    val mDays = effectiveYearDays.filter { YearMonth.from(it.date) == ym && !it.isFuture }
-                                    val totalMins = mDays.sumOf { it.reelCount }
-                                    val tracked = mDays.count { it.reelCount > 0 }
-                                    val under = mDays.count { it.status == DayStatus.HEALTHY || it.status == DayStatus.WARNING }
-                                    MonthSummary(
-                                        yearMonth = ym,
-                                        totalReels = totalMins,
-                                        dailyAvg = if (mDays.isNotEmpty()) totalMins.toFloat() / mDays.size.toFloat() else 0f,
-                                        daysUnderLimit = under,
-                                        trackedDays = tracked,
-                                        totalDwellMs = mDays.sumOf { it.totalDwellMs },
-                                    )
-                                }
-                            } else {
-                                insightsYearData
-                            }
-                        }
-                        val effectiveMonthInsights = remember(isLiteMode, displayedMonthInsights, liteSnapshot, displayedMonth, today, state.settings.liteDailyMinutesLimit) {
-                            if (isLiteMode) {
-                                val bars = (1..displayedMonth.lengthOfMonth()).map { d ->
-                                    val date = displayedMonth.atDay(d)
-                                    val cd = liteSnapshot.toCalendarDay(date, state.settings.liteDailyMinutesLimit, today)
-                                    MonthDayBarPoint(d, date, cd.reelCount, cd.effectiveLimit, cd.totalDwellMs, cd.status)
-                                }
-                                val totalMins = bars.sumOf { it.reelCount }
-                                val elapsed = bars.count { !it.date.isAfter(today) }.coerceAtLeast(1)
-                                MonthInsights(
-                                    yearMonth = displayedMonth,
-                                    dailyAvg = totalMins.toFloat() / elapsed.toFloat(),
-                                    prevMonthDailyAvg = 0f,
-                                    deltaPctVsPrevMonth = null,
-                                    totalReels = totalMins,
-                                    totalDwellMs = bars.sumOf { it.totalDwellMs },
-                                    peakHour = null,
-                                    lateNightSharePct = 0,
-                                    dailyBars = bars,
-                                    hourlyDistribution = List(24) { 0 },
-                                    surfaceBreakdown = emptyMap(),
-                                    dwellDistribution = DwellDistribution(0, 0, 0),
-                                    daysUnderLimit = bars.count { it.status == DayStatus.HEALTHY || it.status == DayStatus.WARNING },
-                                    trackedDays = bars.count { it.reelCount > 0 },
-                                )
-                            } else {
-                                displayedMonthInsights
-                            }
-                        }
                         HistoryScreen(
                             today = today,
                             selectedDate = selectedDate,
                             displayedMonth = displayedMonth,
                             displayedYear = insightsYear,
                             availableYears = availableYears,
-                            selectedDayDetail = effectiveSelectedDetail,
-                            monthInsights = effectiveMonthInsights,
-                            yearSummaries = effectiveYearSummaries,
-                            yearDays = effectiveYearDays,
-                            isLiteMode = isLiteMode,
+                            selectedDayDetail = selectedDayDetail,
+                            monthInsights = displayedMonthInsights,
+                            yearSummaries = insightsYearData,
+                            yearDays = insightsYearDays,
                             monthDaysProvider = { ym ->
-                                if (isLiteMode) {
-                                    remember(ym, liteSnapshot, today, state.settings.liteDailyMinutesLimit) {
-                                        (1..ym.lengthOfMonth()).map { d ->
-                                            liteSnapshot.toCalendarDay(ym.atDay(d), state.settings.liteDailyMinutesLimit, today)
-                                        }
-                                    }
-                                } else {
-                                    val daysFlow = remember(ym) { viewModel.observeMonthDays(ym) }
-                                    val days by daysFlow.collectAsStateWithLifecycle()
-                                    days
-                                }
+                                val daysFlow = remember(ym) { viewModel.observeMonthDays(ym) }
+                                val days by daysFlow.collectAsStateWithLifecycle()
+                                days
                             },
                             contentPadding = innerPadding,
                             onBack = {
@@ -353,12 +262,11 @@ fun ReelPulseAppShell(
                             onUpdateIslandSmartYield = viewModel::updateIslandSmartYield,
                             onUpdateIslandCalibration = viewModel::updateIslandCalibration,
                             onIslandPreviewVisibilityChange = { showIslandCalibrationPreview = it },
+                            onIslandPreviewCautionChange = { calibrationPreviewCaution = it },
                             onUpdateEnforceBlock = viewModel::updateEnforceBlock,
                             onUpdateThemeMode = viewModel::updateThemeMode,
                             onUpdatePulseAt50Enabled = viewModel::updatePulseAt50Enabled,
                             onUpdateBreathingPauseAt80Enabled = viewModel::updateBreathingPauseAt80Enabled,
-                            onUpdateTrackingMode = viewModel::updateTrackingMode,
-                            onUpdateLiteDailyMinutesLimit = viewModel::updateLiteDailyMinutesLimit,
                             onUpdateDiagnosticLoggingEnabled = viewModel::updateDiagnosticLoggingEnabled,
                             onExportDiagnostics = {
                                 viewModel.exportDiagnostics { shareIntent ->
@@ -389,9 +297,18 @@ fun ReelPulseAppShell(
         }
 
         if (showIslandCalibrationPreview) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.72f)),
+            )
             InAppIslandPreviewPill(
                 calibration = state.settings.islandCalibration,
                 watchedCount = todayDetail.reelCount.takeIf { it > 0 } ?: 14,
+                effectiveLimit = todayDetail.effectiveLimit.coerceAtLeast(1),
+                isCaution = calibrationPreviewCaution ||
+                    todayDetail.level == QuotaLevel.APPROACHING_WARNING ||
+                    todayDetail.level == QuotaLevel.LIMIT_REACHED,
             )
         }
 
@@ -406,7 +323,6 @@ fun ReelPulseAppShell(
             notificationListenerEnabled = state.notificationListenerEnabled,
             batteryHealth = state.batteryHealth,
             onRefreshPermissions = viewModel::refreshAccessibilityStatus,
-            onSelectLiteMode = { viewModel.updateTrackingMode(TrackingMode.LITE_USAGE_STATS) },
             onDismiss = {
                 showSetupSheet = false
                 viewModel.completeOnboarding()

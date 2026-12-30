@@ -14,10 +14,13 @@ import com.reelpulse.app.MainActivity
 import com.reelpulse.app.core.time.LogicalDayCalculator
 import com.reelpulse.app.domain.detector.ReelDetectorStateMachine
 import com.reelpulse.app.domain.model.DailyQuotaState
+import com.reelpulse.app.domain.model.IslandAnchor
 import com.reelpulse.app.domain.model.IslandMode
 import com.reelpulse.app.domain.model.QuotaLevel
+import com.reelpulse.app.domain.model.QuotaMode
 import com.reelpulse.app.domain.model.QuotaSettings
 import com.reelpulse.app.domain.model.ReelSurfaceType
+import com.reelpulse.app.domain.model.TaperPace
 import com.reelpulse.app.domain.quota.QuotaPolicyEngine
 import com.reelpulse.app.domain.repository.ReelRepository
 import dagger.hilt.android.AndroidEntryPoint
@@ -64,6 +67,102 @@ object ColdStartTreeRetryPolicy {
 }
 
 /**
+ * Thread-safe tracker ensuring each actual calendar logical-day rollover emits at most
+ * one DAY_ROLLOVER event. Initial observation records the starting day without emitting
+ * a rollover, and cache invalidations never reset this tracker.
+ */
+class LogicalDayRolloverTracker {
+    private val lock = Any()
+    private var lastObservedLogicalDay: LocalDate? = null
+
+    fun currentDay(): LocalDate? = synchronized(lock) { lastObservedLogicalDay }
+
+    /**
+     * Atomically initializes or advances the tracked logical day.
+     * Returns `true` ONLY when transitioning from a previously observed day to a different day.
+     */
+    fun checkAndAdvance(day: LocalDate): Boolean = synchronized(lock) {
+        val prev = lastObservedLogicalDay
+        if (prev == null) {
+            lastObservedLogicalDay = day
+            return false
+        }
+        if (prev == day) {
+            return false
+        }
+        lastObservedLogicalDay = day
+        true
+    }
+
+    fun reset() = synchronized(lock) {
+        lastObservedLogicalDay = null
+    }
+}
+
+/**
+ * Subset of [QuotaSettings] that actually affects tracking, quota evaluation, or island overlay.
+ * Explicitly excludes heartbeat timestamps, diagnostic logging toggles, and UI-only preferences
+ * so 30s heartbeat writes or theme switches never clear the quota cache or emit `settings_changed`.
+ */
+data class ServiceRelevantSettingsKey(
+    val dailyLimit: Int,
+    val pendingDailyLimit: Int?,
+    val pendingEffectiveLogicalDay: String?,
+    val resetHour: Int,
+    val dwellThresholdMs: Long,
+    val islandMode: IslandMode,
+    val enforceReelsBlock: Boolean,
+    val quotaMode: QuotaMode,
+    val baselineStartLogicalDay: String?,
+    val baselineAvgReels: Int?,
+    val taperPace: TaperPace,
+    val goalFloorLimit: Int,
+    val adaptiveStartLogicalDay: String?,
+    val taperHoldWeeks: Int,
+    val lastEvaluatedWeekIndex: Int,
+    val islandSmartYieldEnabled: Boolean,
+    val pulseAt50Enabled: Boolean,
+    val breathingPauseAt80Enabled: Boolean,
+    val islandOffsetXdp: Int,
+    val islandOffsetYdp: Int,
+    val islandWidthOffsetDp: Int,
+    val islandAnchor: IslandAnchor,
+) {
+    companion object {
+        fun from(settings: QuotaSettings): ServiceRelevantSettingsKey = ServiceRelevantSettingsKey(
+            dailyLimit = settings.dailyLimit,
+            pendingDailyLimit = settings.pendingDailyLimit,
+            pendingEffectiveLogicalDay = settings.pendingEffectiveLogicalDay,
+            resetHour = settings.resetHour,
+            dwellThresholdMs = settings.dwellThresholdMs,
+            islandMode = settings.islandMode,
+            enforceReelsBlock = settings.enforceReelsBlock,
+            quotaMode = settings.quotaMode,
+            baselineStartLogicalDay = settings.baselineStartLogicalDay,
+            baselineAvgReels = settings.baselineAvgReels,
+            taperPace = settings.taperPace,
+            goalFloorLimit = settings.goalFloorLimit,
+            adaptiveStartLogicalDay = settings.adaptiveStartLogicalDay,
+            taperHoldWeeks = settings.taperHoldWeeks,
+            lastEvaluatedWeekIndex = settings.lastEvaluatedWeekIndex,
+            islandSmartYieldEnabled = settings.islandSmartYieldEnabled,
+            pulseAt50Enabled = settings.pulseAt50Enabled,
+            breathingPauseAt80Enabled = settings.breathingPauseAt80Enabled,
+            islandOffsetXdp = settings.islandOffsetXdp,
+            islandOffsetYdp = settings.islandOffsetYdp,
+            islandWidthOffsetDp = settings.islandWidthOffsetDp,
+            islandAnchor = settings.islandAnchor,
+        )
+    }
+}
+
+sealed interface InstagramWindowRead {
+    data object NonInstagramPackage : InstagramWindowRead
+    data object EmptyOrNullInstagram : InstagramWindowRead
+    data class Ready(val snapshots: List<UiNodeSnapshot>) : InstagramWindowRead
+}
+
+/**
  * Strictly Instagram-scoped, event-driven AccessibilityService.
  * Uses Instagram-only package filtering while idle (0% standby CPU) and dynamically watches
  * foreground exits and screen-off transitions only while an Instagram session/island is active.
@@ -86,10 +185,14 @@ class ReelPulseAccessibilityService : AccessibilityService() {
 
     @Volatile
     private var cachedSettings: QuotaSettings = QuotaSettings()
+    private var lastRelevantSettingsKey: ServiceRelevantSettingsKey? = null
+    private val rolloverTracker = LogicalDayRolloverTracker()
     private var cachedQuotaState: DailyQuotaState? = null
     private var lastQuotaSyncMs: Long = 0L
-    private var lastSyncedLogicalDay: LocalDate? = null
     private var dwellJob: Job? = null
+    private var pendingDwellFingerprint: String? = null
+    private var pendingDwellScheduledAtMs: Long = 0L
+    private var pendingDwellTargetMs: Long = 0L
     private var coldStartRetryJob: Job? = null
     private var scopeWatchdogJob: Job? = null
     private var lastInstagramActivityMs: Long = 0L
@@ -122,6 +225,10 @@ class ReelPulseAccessibilityService : AccessibilityService() {
         serviceScope.launch {
             val reconciled = repository.reconcileDailyState()
             cachedSettings = reconciled
+            lastRelevantSettingsKey = ServiceRelevantSettingsKey.from(reconciled)
+            rolloverTracker.checkAndAdvance(
+                LogicalDayCalculator.logicalDayFor(System.currentTimeMillis(), reconciled.resetHour),
+            )
             diagnosticsLog.setEnabled(reconciled.diagnosticLoggingEnabled)
             updateDetectorDwellIfNeeded(reconciled.dwellThresholdMs)
             applyRuntimeAccessibilityFlags(reconciled)
@@ -131,9 +238,17 @@ class ReelPulseAccessibilityService : AccessibilityService() {
             repository.observeSettings().collect { settings ->
                 cachedSettings = settings
                 diagnosticsLog.setEnabled(settings.diagnosticLoggingEnabled)
+                val nextKey = ServiceRelevantSettingsKey.from(settings)
+                val prevKey = lastRelevantSettingsKey
+                if (prevKey != null && nextKey == prevKey) {
+                    return@collect
+                }
+                lastRelevantSettingsKey = nextKey
                 updateDetectorDwellIfNeeded(settings.dwellThresholdMs)
                 applyRuntimeAccessibilityFlags(settings)
-                invalidateQuotaCache("settings_changed")
+                if (prevKey != null) {
+                    invalidateQuotaCache("settings_changed")
+                }
             }
         }
     }
@@ -175,32 +290,54 @@ class ReelPulseAccessibilityService : AccessibilityService() {
             }
         }
 
-        val snapshots = readInstagramSnapshots()
-        if (snapshots.isEmpty()) {
-            scheduleColdStartTreeRetry(pkg)
-            return
+        when (val read = readInstagramWindow()) {
+            InstagramWindowRead.NonInstagramPackage -> {
+                cancelColdStartRetry()
+                return
+            }
+            InstagramWindowRead.EmptyOrNullInstagram -> {
+                if (isWatchingExitTransitions) {
+                    scheduleColdStartTreeRetry(pkg)
+                }
+                return
+            }
+            is InstagramWindowRead.Ready -> {
+                cancelColdStartRetry()
+                handleSnapshots(pkg, read.snapshots, scrollGeneration)
+            }
         }
-
-        cancelColdStartRetry()
-        handleSnapshots(pkg, snapshots, scrollGeneration)
     }
 
     private fun scheduleColdStartTreeRetry(pkg: String) {
         if (coldStartRetryJob?.isActive == true) return
         coldStartRetryJob = serviceScope.launch {
+            var abortedForExit = false
             val recovered = ColdStartTreeRetryPolicy.retryUntilNonEmpty(
                 maxRetries = ColdStartTreeRetryPolicy.DEFAULT_MAX_RETRIES,
                 retryDelayMs = ColdStartTreeRetryPolicy.DEFAULT_RETRY_DELAY_MS,
                 onAttempt = { attempt, isEmpty ->
-                    diagnosticsLog.record(
-                        ServiceDiagnosticsLog.EVT_COLD_START_RETRY,
-                        "attempt=$attempt empty=$isEmpty",
-                    )
+                    if (!abortedForExit && isWatchingExitTransitions) {
+                        diagnosticsLog.record(
+                            ServiceDiagnosticsLog.EVT_COLD_START_RETRY,
+                            "attempt=$attempt empty=$isEmpty",
+                        )
+                    }
                 },
             ) {
-                readInstagramSnapshots()
+                if (!isWatchingExitTransitions) {
+                    abortedForExit = true
+                    return@retryUntilNonEmpty emptyList()
+                }
+                when (val read = readInstagramWindow()) {
+                    InstagramWindowRead.NonInstagramPackage -> {
+                        abortedForExit = true
+                        emptyList()
+                    }
+                    InstagramWindowRead.EmptyOrNullInstagram -> emptyList()
+                    is InstagramWindowRead.Ready -> read.snapshots
+                }
             }
-            if (recovered.isNotEmpty() && isWatchingExitTransitions) {
+            if (!abortedForExit && recovered.isNotEmpty() && isWatchingExitTransitions) {
                 handleSnapshots(pkg, recovered, scrollGeneration)
             }
         }
@@ -358,21 +495,31 @@ class ReelPulseAccessibilityService : AccessibilityService() {
         p
     }.getOrNull()
 
-    private fun readInstagramSnapshots(): List<UiNodeSnapshot> {
-        val root = runCatching { rootInActiveWindow }.getOrNull() ?: return emptyList()
-        if (root.packageName?.toString() != InstagramUiClassifier.INSTAGRAM_PACKAGE) {
+    private fun readInstagramWindow(): InstagramWindowRead {
+        val root = runCatching { rootInActiveWindow }.getOrNull()
+            ?: return InstagramWindowRead.EmptyOrNullInstagram
+        val rootPkg = root.packageName?.toString()
+        if (rootPkg != InstagramUiClassifier.INSTAGRAM_PACKAGE) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                 @Suppress("DEPRECATION")
                 root.recycle()
             }
-            return emptyList()
+            return if (rootPkg == null) {
+                InstagramWindowRead.EmptyOrNullInstagram
+            } else {
+                InstagramWindowRead.NonInstagramPackage
+            }
         }
         val snapshots = InstagramUiClassifier.extractSnapshots(root)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             @Suppress("DEPRECATION")
             root.recycle()
         }
-        return snapshots
+        return if (snapshots.isEmpty()) {
+            InstagramWindowRead.EmptyOrNullInstagram
+        } else {
+            InstagramWindowRead.Ready(snapshots)
+        }
     }
 
     private fun isMeaningfulVerticalScroll(event: AccessibilityEvent): Boolean {
@@ -518,11 +665,21 @@ class ReelPulseAccessibilityService : AccessibilityService() {
     private suspend fun processActions(
         actions: List<ReelDetectorStateMachine.Action>,
         settings: QuotaSettings,
+        commitElapsedMs: Long = 0L,
+        commitTargetMs: Long = 0L,
     ) {
         for (action in actions) {
             when (action) {
                 is ReelDetectorStateMachine.Action.ScheduleDwellCheck -> {
+                    // Skip rapid cancel/reschedule churn when the same candidate Reel is already armed
+                    if (dwellJob?.isActive == true && pendingDwellFingerprint == action.fingerprint) {
+                        continue
+                    }
                     cancelPendingDwell()
+                    val scheduledAtMs = System.currentTimeMillis()
+                    pendingDwellFingerprint = action.fingerprint
+                    pendingDwellScheduledAtMs = scheduledAtMs
+                    pendingDwellTargetMs = action.delayMs
                     diagnosticsLog.record(
                         ServiceDiagnosticsLog.EVT_DWELL_SCHEDULED,
                         "delay=${action.delayMs}ms",
@@ -531,10 +688,13 @@ class ReelPulseAccessibilityService : AccessibilityService() {
                         delay(action.delayMs)
                         eventMutex.withLock {
                             val firedAt = System.currentTimeMillis()
+                            val elapsedMs = (firedAt - scheduledAtMs).coerceAtLeast(0L)
+                            val targetMs = action.delayMs
+                            pendingDwellFingerprint = null
                             val followUps = detector.onDwellTimerFired(action.fingerprint, firedAt)
                             val latestSettings = repository.getResolvedSettings(firedAt)
                             cachedSettings = latestSettings
-                            processActions(followUps, latestSettings)
+                            processActions(followUps, latestSettings, commitElapsedMs = elapsedMs, commitTargetMs = targetMs)
                         }
                     }
                 }
@@ -571,10 +731,15 @@ class ReelPulseAccessibilityService : AccessibilityService() {
                     val quota = repository.getCurrentQuotaState(action.observedAtMs)
                     cachedQuotaState = quota
                     lastQuotaSyncMs = System.currentTimeMillis()
-                    lastSyncedLogicalDay = quota.logicalDay
+                    rolloverTracker.checkAndAdvance(quota.logicalDay)
+                    val lagSuffix = if (commitElapsedMs > commitTargetMs + 500L && commitTargetMs > 0L) {
+                        " elapsed=${commitElapsedMs}ms target=${commitTargetMs}ms"
+                    } else {
+                        ""
+                    }
                     diagnosticsLog.record(
                         ServiceDiagnosticsLog.EVT_DWELL_COMMIT,
-                        "count=${quota.watchedCount} limit=${if (quota.isUncapped) "uncapped" else quota.effectiveLimit} surface=${action.surfaceType.name}",
+                        "count=${quota.watchedCount} limit=${if (quota.isUncapped) "uncapped" else quota.effectiveLimit} surface=${action.surfaceType.name}$lagSuffix",
                     )
                     val trigger80 = QuotaPolicyEngine.shouldTrigger80PercentWarning(quota)
                     if (trigger80) {
@@ -777,7 +942,7 @@ class ReelPulseAccessibilityService : AccessibilityService() {
 
     private suspend fun resolveCachedSettings(nowMs: Long): QuotaSettings {
         val currentDay = LogicalDayCalculator.logicalDayFor(nowMs, cachedSettings.resetHour)
-        if (lastSyncedLogicalDay != currentDay) {
+        if (rolloverTracker.checkAndAdvance(currentDay)) {
             diagnosticsLog.record(ServiceDiagnosticsLog.EVT_DAY_ROLLOVER, "day=$currentDay")
             invalidateQuotaCache("day_rollover")
             val resolved = repository.reconcileDailyState(nowMs)
@@ -794,25 +959,24 @@ class ReelPulseAccessibilityService : AccessibilityService() {
 
     private suspend fun resolveFreshQuotaState(nowMs: Long, settings: QuotaSettings): DailyQuotaState {
         val currentDay = LogicalDayCalculator.logicalDayFor(nowMs, settings.resetHour)
+        val rolledOver = rolloverTracker.checkAndAdvance(currentDay)
         val cached = cachedQuotaState
-        if (cached != null && lastSyncedLogicalDay == currentDay && lastQuotaSyncMs > 0L && (nowMs - lastQuotaSyncMs) < QUOTA_SYNC_INTERVAL_MS) {
+        if (!rolledOver && cached != null && cached.logicalDay == currentDay && lastQuotaSyncMs > 0L && (nowMs - lastQuotaSyncMs) < QUOTA_SYNC_INTERVAL_MS) {
             return cached
         }
-        if (lastSyncedLogicalDay != null && lastSyncedLogicalDay != currentDay) {
+        if (rolledOver) {
             diagnosticsLog.record(ServiceDiagnosticsLog.EVT_DAY_ROLLOVER, "day=$currentDay")
             repository.reconcileDailyState(nowMs)
         }
         val fresh = repository.getCurrentQuotaState(nowMs)
         cachedQuotaState = fresh
         lastQuotaSyncMs = nowMs
-        lastSyncedLogicalDay = currentDay
         return fresh
     }
 
     private fun invalidateQuotaCache(reason: String) {
         cachedQuotaState = null
         lastQuotaSyncMs = 0L
-        lastSyncedLogicalDay = null
         diagnosticsLog.record(ServiceDiagnosticsLog.EVT_CACHE_INVALIDATED, reason)
     }
 
@@ -826,6 +990,9 @@ class ReelPulseAccessibilityService : AccessibilityService() {
     private fun cancelPendingDwell() {
         dwellJob?.cancel()
         dwellJob = null
+        pendingDwellFingerprint = null
+        pendingDwellScheduledAtMs = 0L
+        pendingDwellTargetMs = 0L
     }
 
     private fun cancelColdStartRetry() {
@@ -872,6 +1039,24 @@ class ReelPulseAccessibilityService : AccessibilityService() {
                 activeInstance = null
                 true
             }.getOrDefault(false)
+        }
+
+        /**
+         * Shows the real cutout Dynamic Island pill via WindowManager while calibrating in-app.
+         * Returns `true` if the Accessibility Service is actively bound and rendered the live pill.
+         */
+        fun showIslandCalibrationPreview(state: IslandOverlayState): Boolean {
+            val instance = activeInstance ?: return false
+            if (!instance::overlayController.isInitialized) return false
+            instance.overlayController.showCalibrationPreview(state)
+            return true
+        }
+
+        fun hideIslandCalibrationPreview() {
+            val instance = activeInstance ?: return
+            if (instance::overlayController.isInitialized) {
+                instance.overlayController.hideCalibrationPreview()
+            }
         }
 
         /**

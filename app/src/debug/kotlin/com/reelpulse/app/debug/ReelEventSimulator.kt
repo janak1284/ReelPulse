@@ -13,10 +13,7 @@ import com.reelpulse.app.domain.repository.ReelRepository
 import com.reelpulse.app.service.ActiveLiveAlertRegistry
 import com.reelpulse.app.service.DynamicIslandConflictDetector
 import com.reelpulse.app.service.LiveUpdateIslandPublisher
-import dagger.hilt.EntryPoint
-import dagger.hilt.InstallIn
-import dagger.hilt.android.qualifiers.ApplicationContext
-import dagger.hilt.components.SingletonComponent
+import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -73,9 +70,8 @@ data class SimulatorStatus(
  * [ReelRepository], [ActiveLiveAlertRegistry], and [LiveUpdateIslandPublisher] so counting,
  * warnings, blocking, and island conflict states can be tested without Instagram installed.
  */
-@Singleton
-class ReelEventSimulator @Inject constructor(
-    @param:ApplicationContext private val appContext: Context,
+class ReelEventSimulator(
+    private val appContext: Context,
     private val repository: ReelRepository,
     private val prefsStore: UserPreferencesStore,
 ) {
@@ -528,11 +524,26 @@ class ReelEventSimulator @Inject constructor(
         const val SCENARIO_CLEAR_ALL = "clear_all"
 
         const val SIMULATED_CONFLICT_KEY = "debug_simulated_external_island"
-    }
-}
 
-@EntryPoint
-@InstallIn(SingletonComponent::class)
-interface DebugHarnessEntryPoint {
-    fun reelEventSimulator(): ReelEventSimulator
+        @Volatile
+        private var instance: ReelEventSimulator? = null
+
+        fun get(context: Context): ReelEventSimulator {
+            instance?.let { return it }
+            return synchronized(this) {
+                instance ?: run {
+                    val appCtx = context.applicationContext
+                    val entryPoint = EntryPointAccessors.fromApplication(
+                        appCtx,
+                        SeederHarnessEntryPoint::class.java,
+                    )
+                    ReelEventSimulator(
+                        appContext = appCtx,
+                        repository = entryPoint.reelRepository(),
+                        prefsStore = entryPoint.userPreferencesStore(),
+                    ).also { instance = it }
+                }
+            }
+        }
+    }
 }

@@ -12,7 +12,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Opt-in, local-only bounded ring buffer recording the last 50 sanitized engine state
+ * Opt-in, local-only bounded ring buffer recording the last 200 sanitized engine state
  * transitions (classifier hit/miss reason, cold-start retries, dwell commits, session bounds).
  * Never captures usernames, captions, URLs, or arbitrary screen text.
  */
@@ -106,7 +106,7 @@ class ServiceDiagnosticsLog @Inject constructor() {
     }
 
     companion object {
-        const val MAX_ENTRIES = 50
+        const val MAX_ENTRIES = 200
         private const val MAX_TYPE_LENGTH = 32
         private const val MAX_DETAIL_LENGTH = 120
         private val ISO_FMT = DateTimeFormatter.ISO_INSTANT.withZone(ZoneOffset.UTC)

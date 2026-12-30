@@ -81,6 +81,7 @@ class AccessibilityOverlayController(
     private var latestOnExitReels: () -> Unit = {}
     private var latestOnSwipeDismiss: (Boolean) -> Unit = {}
     private var isExpanded: Boolean = false
+    private var isCalibrationPreview: Boolean = false
 
     private var blockView: View? = null
     private var islandHideRunnable: Runnable? = null
@@ -172,6 +173,26 @@ class AccessibilityOverlayController(
         )
     }
 
+    fun showCalibrationPreview(state: IslandOverlayState) {
+        runOnMainImmediate {
+            isCalibrationPreview = true
+            showCutoutIsland(
+                state = state,
+                animateIncrement = false,
+                persistentWhileInReels = true,
+            )
+        }
+    }
+
+    fun hideCalibrationPreview() {
+        runOnMainImmediate {
+            if (isCalibrationPreview) {
+                isCalibrationPreview = false
+                dismissIslandInternal()
+            }
+        }
+    }
+
     fun showCutoutIsland(
         state: IslandOverlayState,
         animateIncrement: Boolean = true,
@@ -216,9 +237,8 @@ class AccessibilityOverlayController(
                     View.MeasureSpec.makeMeasureSpec(geometry.screenWidthPx, View.MeasureSpec.AT_MOST),
                     View.MeasureSpec.makeMeasureSpec(geometry.islandHeightPx, View.MeasureSpec.EXACTLY),
                 )
-                val measuredWidth = existingCapsule.measuredWidth.coerceAtLeast(dp(84))
-                val startX = (geometry.islandCenterX - measuredWidth / 2)
-                    .coerceIn(dp(8), (geometry.screenWidthPx - measuredWidth - dp(8)).coerceAtLeast(dp(8)))
+                val measuredWidth = existingCapsule.measuredWidth.coerceAtLeast(dp(MIN_PILL_WIDTH_DP))
+                val startX = computePillStartX(geometry, measuredWidth, context.resources.displayMetrics.density)
                 if (existingParams.x != startX || existingParams.width != measuredWidth || existingParams.y != geometry.islandTopPx) {
                     existingParams.x = startX
                     existingParams.y = geometry.islandTopPx
@@ -257,9 +277,8 @@ class AccessibilityOverlayController(
                 View.MeasureSpec.makeMeasureSpec(geometry.screenWidthPx, View.MeasureSpec.AT_MOST),
                 View.MeasureSpec.makeMeasureSpec(geometry.islandHeightPx, View.MeasureSpec.EXACTLY),
             )
-            val measuredWidth = capsule.measuredWidth.coerceAtLeast(dp(84))
-            val startX = (geometry.islandCenterX - measuredWidth / 2)
-                .coerceIn(dp(8), (geometry.screenWidthPx - measuredWidth - dp(8)).coerceAtLeast(dp(8)))
+            val measuredWidth = capsule.measuredWidth.coerceAtLeast(dp(MIN_PILL_WIDTH_DP))
+            val startX = computePillStartX(geometry, measuredWidth, context.resources.displayMetrics.density)
 
             host.addView(
                 capsule,
@@ -318,77 +337,16 @@ class AccessibilityOverlayController(
         state: IslandOverlayState,
         geometry: CutoutIslandGeometry,
     ): LinearLayout {
-        val pillBg = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(999).toFloat()
-            setColor(COLOR_PILL_BG)
-            setStroke(dp(1), COLOR_PILL_BORDER)
-        }
-        islandBgDrawable = pillBg
-
-        val capsule = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = pillBg
-            elevation = 0f
-        }
-
-        val leftCountView = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            typeface = interBoldTypeface
-            fontFeatureSettings = "tnum"
-            includeFontPadding = false
-            isSingleLine = true
-        }
-        val rightWordView = TextView(context).apply {
-            setTextColor(COLOR_PILL_TEXT)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            typeface = interBoldTypeface
-            includeFontPadding = false
-            isSingleLine = true
-        }
-        islandLeftCountView = leftCountView
-        islandRightWordView = rightWordView
-        updatePillText(leftCountView, rightWordView, state, geometry.hasTopCutout)
-
-        if (geometry.hasTopCutout) {
-            val leftWing = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL or Gravity.END
-                setPadding(dp(13), 0, dp(5), 0)
-            }
-            leftWing.addView(leftCountView)
-            capsule.addView(
-                leftWing,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    geometry.islandHeightPx,
-                ),
-            )
-
-            val bridge = View(context)
-            capsule.addView(bridge, LinearLayout.LayoutParams(geometry.bridgeWidthPx, geometry.islandHeightPx))
-
-            val rightWing = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL or Gravity.START
-                setPadding(dp(5), 0, dp(13), 0)
-            }
-            rightWing.addView(rightWordView)
-            capsule.addView(
-                rightWing,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    geometry.islandHeightPx,
-                ),
-            )
-        } else {
-            capsule.setPadding(dp(15), 0, dp(15), 0)
-            capsule.addView(leftCountView)
-            capsule.addView(rightWordView)
-        }
-
-        return capsule
+        val parts = createCompactPillParts(
+            context = context,
+            state = state,
+            geometry = geometry,
+            boldTypeface = interBoldTypeface,
+        )
+        islandBgDrawable = parts.bgDrawable
+        islandLeftCountView = parts.leftCountView
+        islandRightWordView = parts.rightWordView
+        return parts.capsule
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -556,9 +514,8 @@ class AccessibilityOverlayController(
                 View.MeasureSpec.makeMeasureSpec(geometry.screenWidthPx, View.MeasureSpec.AT_MOST),
                 View.MeasureSpec.makeMeasureSpec(geometry.islandHeightPx, View.MeasureSpec.EXACTLY),
             )
-            val measuredWidth = capsule.measuredWidth.coerceAtLeast(dp(84))
-            val startX = (geometry.islandCenterX - measuredWidth / 2)
-                .coerceIn(dp(8), (geometry.screenWidthPx - measuredWidth - dp(8)).coerceAtLeast(dp(8)))
+            val measuredWidth = capsule.measuredWidth.coerceAtLeast(dp(MIN_PILL_WIDTH_DP))
+            val startX = computePillStartX(geometry, measuredWidth, context.resources.displayMetrics.density)
 
             host.addView(
                 capsule,
@@ -757,16 +714,7 @@ class AccessibilityOverlayController(
         state: IslandOverlayState,
         hasTopCutout: Boolean,
     ) {
-        val isCautionOrLimit = !state.isUncapped &&
-            (state.is80PercentWarning || state.level == QuotaLevel.APPROACHING_WARNING || state.level == QuotaLevel.LIMIT_REACHED)
-        leftView.setTextColor(if (isCautionOrLimit) COLOR_ACCENT_DARK else COLOR_PILL_TEXT)
-        if (hasTopCutout) {
-            leftView.text = state.watchedCount.toString()
-            rightView.text = "reels"
-        } else {
-            leftView.text = "${state.watchedCount}   "
-            rightView.text = "reels"
-        }
+        updateCompactPillText(leftView, rightView, state, hasTopCutout)
     }
 
     private fun scheduleAutoHideIfNeeded(
@@ -970,6 +918,7 @@ class AccessibilityOverlayController(
         islandBgDrawable = null
         islandGeometry = null
         isExpanded = false
+        isCalibrationPreview = false
     }
 
     private fun dismissBlockInternal() {
@@ -993,6 +942,148 @@ class AccessibilityOverlayController(
                 WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+
+        internal const val MIN_PILL_WIDTH_DP = 84
+        internal const val EDGE_MARGIN_DP = 8
+        internal const val PILL_TEXT_SIZE_SP = 12.5f
+        internal const val CUTOUT_WING_OUTER_PAD_DP = 13
+        internal const val CUTOUT_WING_INNER_PAD_DP = 5
+        internal const val NO_CUTOUT_PAD_H_DP = 15
+
+        internal data class PillViewParts(
+            val capsule: LinearLayout,
+            val bgDrawable: GradientDrawable,
+            val leftCountView: TextView,
+            val rightWordView: TextView,
+        )
+
+        /** Single source of truth for collapsed Dynamic Island horizontal placement. */
+        fun computePillStartX(
+            geometry: CutoutIslandGeometry,
+            measuredWidthPx: Int,
+            density: Float,
+        ): Int {
+            val edgePx = (EDGE_MARGIN_DP * density.coerceAtLeast(1f)).toInt()
+            val maxStart = (geometry.screenWidthPx - measuredWidthPx - edgePx).coerceAtLeast(edgePx)
+            return (geometry.islandCenterX - measuredWidthPx / 2).coerceIn(edgePx, maxStart)
+        }
+
+        fun isCautionOrLimit(state: IslandOverlayState): Boolean =
+            !state.isUncapped &&
+                (state.is80PercentWarning ||
+                    state.level == QuotaLevel.APPROACHING_WARNING ||
+                    state.level == QuotaLevel.LIMIT_REACHED)
+
+        fun updateCompactPillText(
+            leftView: TextView,
+            rightView: TextView,
+            state: IslandOverlayState,
+            hasTopCutout: Boolean,
+        ) {
+            leftView.setTextColor(if (isCautionOrLimit(state)) COLOR_ACCENT_DARK else COLOR_PILL_TEXT)
+            if (hasTopCutout) {
+                leftView.text = state.watchedCount.toString()
+                rightView.text = "reels"
+            } else {
+                leftView.text = "${state.watchedCount}   "
+                rightView.text = "reels"
+            }
+        }
+
+        /**
+         * Single shared pill view factory used by both the live `TYPE_ACCESSIBILITY_OVERLAY`
+         * and the in-app Calibration preview fallback so both render pixel-identically.
+         */
+        internal fun createCompactPillParts(
+            context: Context,
+            state: IslandOverlayState,
+            geometry: CutoutIslandGeometry,
+            boldTypeface: Typeface? = null,
+        ): PillViewParts {
+            fun dpPx(value: Int): Int = TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP,
+                value.toFloat(),
+                context.resources.displayMetrics,
+            ).toInt()
+
+            val resolvedBold = boldTypeface
+                ?: runCatching { ResourcesCompat.getFont(context, R.font.inter_bold) }.getOrNull()
+                ?: Typeface.DEFAULT_BOLD
+
+            val pillBg = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dpPx(999).toFloat()
+                setColor(COLOR_PILL_BG)
+                setStroke(dpPx(1), COLOR_PILL_BORDER)
+            }
+
+            val capsule = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = pillBg
+                elevation = 0f
+            }
+
+            val leftCountView = TextView(context).apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, PILL_TEXT_SIZE_SP)
+                typeface = resolvedBold
+                fontFeatureSettings = "tnum"
+                includeFontPadding = false
+                isSingleLine = true
+            }
+            val rightWordView = TextView(context).apply {
+                setTextColor(COLOR_PILL_TEXT)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, PILL_TEXT_SIZE_SP)
+                typeface = resolvedBold
+                includeFontPadding = false
+                isSingleLine = true
+            }
+            updateCompactPillText(leftCountView, rightWordView, state, geometry.hasTopCutout)
+
+            if (geometry.hasTopCutout) {
+                val leftWing = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL or Gravity.END
+                    setPadding(dpPx(CUTOUT_WING_OUTER_PAD_DP), 0, dpPx(CUTOUT_WING_INNER_PAD_DP), 0)
+                }
+                leftWing.addView(leftCountView)
+                capsule.addView(
+                    leftWing,
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        geometry.islandHeightPx,
+                    ),
+                )
+
+                val bridge = View(context)
+                capsule.addView(bridge, LinearLayout.LayoutParams(geometry.bridgeWidthPx, geometry.islandHeightPx))
+
+                val rightWing = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                    setPadding(dpPx(CUTOUT_WING_INNER_PAD_DP), 0, dpPx(CUTOUT_WING_OUTER_PAD_DP), 0)
+                }
+                rightWing.addView(rightWordView)
+                capsule.addView(
+                    rightWing,
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        geometry.islandHeightPx,
+                    ),
+                )
+            } else {
+                capsule.setPadding(dpPx(NO_CUTOUT_PAD_H_DP), 0, dpPx(NO_CUTOUT_PAD_H_DP), 0)
+                capsule.addView(leftCountView)
+                capsule.addView(rightWordView)
+            }
+
+            return PillViewParts(
+                capsule = capsule,
+                bgDrawable = pillBg,
+                leftCountView = leftCountView,
+                rightWordView = rightWordView,
+            )
+        }
 
         internal val COLOR_PILL_BG = Color.parseColor("#09090B")
         internal val COLOR_PILL_BORDER = Color.parseColor("#222226")

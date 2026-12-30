@@ -16,7 +16,6 @@ import android.service.quicksettings.TileService
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import com.reelpulse.app.R
-import com.reelpulse.app.domain.model.TrackingMode
 
 data class BankingTileUiState(
     val tileState: Int,
@@ -27,7 +26,6 @@ data class BankingTileUiState(
 enum class BankingTileTapAction {
     DISABLE_SELF_AND_NOTIFY,
     OPEN_ACCESSIBILITY_SETTINGS,
-    NO_OP_LITE_MODE,
 }
 
 /**
@@ -38,23 +36,17 @@ object BankingPauseTileStateResolver {
     const val TILE_LABEL = "Pause ReelPulse"
     const val SUBTITLE_ACTIVE = "Tap to pause"
     const val SUBTITLE_BANKING_SAFE = "Banking-safe"
-    const val SUBTITLE_LITE_MODE = "Lite mode"
 
     fun resolveDisplayState(
         isAccessibilityEnabled: Boolean,
-        trackingMode: TrackingMode = TrackingMode.PRECISION_ACCESSIBILITY,
-    ): BankingTileUiState = when {
-        trackingMode == TrackingMode.LITE_USAGE_STATS -> BankingTileUiState(
-            tileState = Tile.STATE_INACTIVE,
-            label = TILE_LABEL,
-            subtitle = SUBTITLE_LITE_MODE,
-        )
-        isAccessibilityEnabled -> BankingTileUiState(
+    ): BankingTileUiState = if (isAccessibilityEnabled) {
+        BankingTileUiState(
             tileState = Tile.STATE_ACTIVE,
             label = TILE_LABEL,
             subtitle = SUBTITLE_ACTIVE,
         )
-        else -> BankingTileUiState(
+    } else {
+        BankingTileUiState(
             tileState = Tile.STATE_INACTIVE,
             label = TILE_LABEL,
             subtitle = SUBTITLE_BANKING_SAFE,
@@ -63,11 +55,10 @@ object BankingPauseTileStateResolver {
 
     fun resolveTapAction(
         isAccessibilityEnabled: Boolean,
-        trackingMode: TrackingMode = TrackingMode.PRECISION_ACCESSIBILITY,
-    ): BankingTileTapAction = when {
-        trackingMode == TrackingMode.LITE_USAGE_STATS -> BankingTileTapAction.NO_OP_LITE_MODE
-        isAccessibilityEnabled -> BankingTileTapAction.DISABLE_SELF_AND_NOTIFY
-        else -> BankingTileTapAction.OPEN_ACCESSIBILITY_SETTINGS
+    ): BankingTileTapAction = if (isAccessibilityEnabled) {
+        BankingTileTapAction.DISABLE_SELF_AND_NOTIFY
+    } else {
+        BankingTileTapAction.OPEN_ACCESSIBILITY_SETTINGS
     }
 }
 
@@ -111,9 +102,6 @@ class BankingPauseTileService : TileService() {
             BankingTileTapAction.OPEN_ACCESSIBILITY_SETTINGS -> {
                 refreshTile(forceInactive = true)
                 openAccessibilitySettingsFromTile()
-            }
-            BankingTileTapAction.NO_OP_LITE_MODE -> {
-                refreshTile()
             }
         }
     }

@@ -13,6 +13,7 @@ import com.reelpulse.app.data.local.ReelSessionEntity
 import com.reelpulse.app.data.preferences.UserPreferencesStore
 import com.reelpulse.app.domain.model.QuotaMode
 import com.reelpulse.app.domain.model.ReelSurfaceType
+import com.reelpulse.app.domain.repository.ReelRepository
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.AndroidEntryPoint
@@ -210,4 +211,6 @@ class CalendarHistorySeederReceiver : BroadcastReceiver() {
 @InstallIn(SingletonComponent::class)
 interface SeederHarnessEntryPoint {
     fun calendarHistorySeeder(): CalendarHistorySeeder
+    fun reelRepository(): ReelRepository
+    fun userPreferencesStore(): UserPreferencesStore
 }

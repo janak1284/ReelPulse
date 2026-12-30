@@ -1,0 +1,17 @@
+ReelPulse is a calm, 100% offline Instagram Reels counter and daily attention budget for Android. It counts individual Reels to curb dopamine-driven scrolling without blocking Instagram DMs, Feed, or Stories—and without sending a single byte off your device.
+
+Zero-Internet Privacy:
+- Declares zero INTERNET permission—no analytics, no telemetry, no cloud sync, no ads.
+- Stores all data locally on your device with backups disabled.
+- Never stores usernames, captions, video URLs, or arbitrary screen text.
+
+Key Features:
+- Per-Reel Counting: Counts each Reel you actually dwell on, ignoring quick skips and deduplicating back-scrolls—not generic whole-app timers.
+- Calm "Today" Home Screen: High-contrast counter, razor-thin progress track with an 80% caution tick mark, inline watch time and streak metadata, and today's session feed.
+- Full Month & Year Calendar: Swipeable monthly calendar with circular quota rings, per-day session drill-downs, daily bar chart, 24-hour binge profile, entry surface breakdown, and a 365-day Discipline Matrix with a 3x4 Monthly Ring Grid in Year view.
+- Adaptive Taper & Fixed Limits: Start with an uncapped 7-day baseline and gradually taper toward your daily goal floor, or set a fixed daily cap (5–500 reels/day) using precision tick-ruler scrubbers.
+- Reels-Only Blocking & Mindful Snooze: Blocks only the Reels viewer at 100% so DMs, Feed, and Stories remain open. Includes a single daily +5 emergency snooze gated by a 30-second cooldown and written intention.
+- Dynamic Island & Unified Calibration: Optional camera-cutout pill and native Android Live Update support with an explicit state machine, smart yield for active calls/media/timers, and live X/Y/Width calibration preview.
+- 1-Tap Banking & UPI Pause Tile: Turn off Accessibility in 1 tap from Quick Settings whenever using banking or UPI apps, with a silent reminder to re-enable afterwards.
+- Offline Exports: Export history as JSON/CSV or share a clean monochrome monthly receipt PNG via FileProvider.
+- Full Light & Dark Parity: Minimalist borderless editorial design in warm paper light mode and deep obsidian dark mode using bundled Inter fonts.

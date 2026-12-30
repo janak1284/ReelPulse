@@ -16,9 +16,9 @@ import com.reelpulse.app.domain.model.QuotaMode
 import com.reelpulse.app.domain.model.QuotaSettings
 import com.reelpulse.app.domain.model.TaperPace
 import com.reelpulse.app.domain.model.ThemeMode
-import com.reelpulse.app.domain.model.TrackingMode
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -53,8 +53,6 @@ class UserPreferencesStore @Inject constructor(
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val PULSE_AT_50_ENABLED = booleanPreferencesKey("pulse_at_50_enabled")
         val BREATHING_PAUSE_AT_80_ENABLED = booleanPreferencesKey("breathing_pause_at_80_enabled")
-        val TRACKING_MODE = stringPreferencesKey("tracking_mode")
-        val LITE_DAILY_MINUTES_LIMIT = intPreferencesKey("lite_daily_minutes_limit")
         val ISLAND_OFFSET_X_DP = intPreferencesKey("island_offset_x_dp")
         val ISLAND_OFFSET_Y_DP = intPreferencesKey("island_offset_y_dp")
         val ISLAND_WIDTH_OFFSET_DP = intPreferencesKey("island_width_offset_dp")
@@ -75,9 +73,6 @@ class UserPreferencesStore @Inject constructor(
         val themeMode = prefs[Keys.THEME_MODE]?.let { raw ->
             runCatching { ThemeMode.valueOf(raw) }.getOrNull()
         } ?: ThemeMode.SYSTEM
-        val trackingMode = prefs[Keys.TRACKING_MODE]?.let { raw ->
-            runCatching { TrackingMode.valueOf(raw) }.getOrNull()
-        } ?: TrackingMode.PRECISION_ACCESSIBILITY
         val islandAnchor = prefs[Keys.ISLAND_ANCHOR]?.let { raw ->
             runCatching { IslandAnchor.valueOf(raw) }.getOrNull()
         } ?: IslandAnchor.AUTO_CUTOUT
@@ -106,9 +101,6 @@ class UserPreferencesStore @Inject constructor(
             themeMode = themeMode,
             pulseAt50Enabled = prefs[Keys.PULSE_AT_50_ENABLED] ?: true,
             breathingPauseAt80Enabled = prefs[Keys.BREATHING_PAUSE_AT_80_ENABLED] ?: false,
-            trackingMode = trackingMode,
-            liteDailyMinutesLimit = (prefs[Keys.LITE_DAILY_MINUTES_LIMIT] ?: QuotaSettings.DEFAULT_LITE_MINUTES_LIMIT)
-                .coerceIn(QuotaSettings.MIN_LITE_MINUTES_LIMIT, QuotaSettings.MAX_LITE_MINUTES_LIMIT),
             islandOffsetXdp = (prefs[Keys.ISLAND_OFFSET_X_DP] ?: 0)
                 .coerceIn(IslandCalibration.MIN_OFFSET_DP, IslandCalibration.MAX_OFFSET_DP),
             islandOffsetYdp = (prefs[Keys.ISLAND_OFFSET_Y_DP] ?: 0)
@@ -117,7 +109,7 @@ class UserPreferencesStore @Inject constructor(
                 .coerceIn(IslandCalibration.MIN_OFFSET_DP, IslandCalibration.MAX_OFFSET_DP),
             islandAnchor = islandAnchor,
         )
-    }
+    }.distinctUntilChanged()
 
     val lastInstagramEventMsFlow: Flow<Long?> = context.reelPulseDataStore.data.map { prefs ->
         prefs[Keys.LAST_INSTAGRAM_EVENT_MS]
@@ -167,8 +159,6 @@ class UserPreferencesStore @Inject constructor(
             prefs[Keys.THEME_MODE] = settings.themeMode.name
             prefs[Keys.PULSE_AT_50_ENABLED] = settings.pulseAt50Enabled
             prefs[Keys.BREATHING_PAUSE_AT_80_ENABLED] = settings.breathingPauseAt80Enabled
-            prefs[Keys.TRACKING_MODE] = settings.trackingMode.name
-            prefs[Keys.LITE_DAILY_MINUTES_LIMIT] = settings.liteDailyMinutesLimit
             prefs[Keys.ISLAND_OFFSET_X_DP] = settings.islandOffsetXdp
             prefs[Keys.ISLAND_OFFSET_Y_DP] = settings.islandOffsetYdp
             prefs[Keys.ISLAND_WIDTH_OFFSET_DP] = settings.islandWidthOffsetDp

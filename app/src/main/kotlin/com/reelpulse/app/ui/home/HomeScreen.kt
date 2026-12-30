@@ -46,11 +46,8 @@ import com.reelpulse.app.domain.model.DayDetail
 import com.reelpulse.app.domain.model.QuotaLevel
 import com.reelpulse.app.domain.model.ReelSurfaceType
 import com.reelpulse.app.domain.model.SessionDetailRecord
-import com.reelpulse.app.domain.model.TrackingMode
-import com.reelpulse.app.service.AccessibilityServiceStatus
 import com.reelpulse.app.service.BatteryHealthStatus
 import com.reelpulse.app.service.ServiceHealthMonitor
-import com.reelpulse.app.service.UsageStatsInstagramTracker
 import com.reelpulse.app.ui.components.HairlineDivider
 import com.reelpulse.app.ui.components.formatDwellCompact
 import com.reelpulse.app.ui.theme.HeroCountStyle
@@ -80,19 +77,12 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     onOpenSetup: () -> Unit,
     onOpenSnooze: () -> Unit,
-    trackingMode: TrackingMode = TrackingMode.PRECISION_ACCESSIBILITY,
-    usageAccessGranted: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val colors = ReelPulseTheme.colors
     val context = androidx.compose.ui.platform.LocalContext.current
     val dateFormatter = remember { DateTimeFormatter.ofPattern("EEE, d MMM") }
-    val isLiteMode = trackingMode == TrackingMode.LITE_USAGE_STATS
-    val showPausedStrip = if (isLiteMode) {
-        !usageAccessGranted
-    } else {
-        !accessibilityEnabled || batteryHealth.needsAttention
-    }
+    val showPausedStrip = !accessibilityEnabled || batteryHealth.needsAttention
 
     LazyColumn(
         modifier = modifier
@@ -153,16 +143,6 @@ fun HomeScreen(
         if (showPausedStrip) {
             item {
                 val (label, actionText, onAction) = when {
-                    isLiteMode -> Triple(
-                        "Usage access needed",
-                        "Enable →",
-                        {
-                            AccessibilityServiceStatus.launchSafely(
-                                context,
-                                UsageStatsInstagramTracker.openUsageAccessSettings(context),
-                            )
-                        },
-                    )
                     !accessibilityEnabled -> Triple("Tracking paused", "Enable →", onOpenSetup)
                     else -> Triple(
                         "Battery restricted",
@@ -210,27 +190,15 @@ fun HomeScreen(
                 dayDetail.reelCount >= dayDetail.effectiveLimit
             val isWarning = !dayDetail.isUncapped && !isOverLimit &&
                 dayDetail.level == QuotaLevel.APPROACHING_WARNING
-            val heroCountText = if (isLiteMode) "${dayDetail.reelCount}m" else dayDetail.reelCount.toString()
-            val suffix = when {
-                isLiteMode -> " / ${dayDetail.effectiveLimit}m"
-                dayDetail.isUncapped -> " reels"
-                else -> " / ${dayDetail.effectiveLimit}"
-            }
+            val heroCountText = dayDetail.reelCount.toString()
+            val suffix = if (dayDetail.isUncapped) " reels" else " / ${dayDetail.effectiveLimit}"
             val progressFraction = when {
-                !isLiteMode && dayDetail.isUncapped -> ((dayDetail.baselineDayIndex ?: 1).toFloat() / 7f).coerceIn(0f, 1f)
+                dayDetail.isUncapped -> ((dayDetail.baselineDayIndex ?: 1).toFloat() / 7f).coerceIn(0f, 1f)
                 dayDetail.effectiveLimit <= 0 -> 0f
                 else -> (dayDetail.reelCount.toFloat() / dayDetail.effectiveLimit.toFloat()).coerceIn(0f, 1f)
             }
             val metaParts = mutableListOf<String>()
-            if (isLiteMode) {
-                val sCount = dayDetail.sessions.size
-                if (sCount > 0) {
-                    metaParts.add(if (sCount == 1) "1 session" else "$sCount sessions")
-                } else {
-                    metaParts.add("Resets ${formatResetHourShort(resetHour)}")
-                }
-                metaParts.add("Lite mode")
-            } else if (dayDetail.reelCount > 0) {
+            if (dayDetail.reelCount > 0) {
                 metaParts.add(formatWatchMinutes(dayDetail.totalDwellMs))
                 metaParts.add("${(dayDetail.avgDwellMs / 1000L).coerceAtLeast(0L)}s avg")
             } else {
@@ -242,7 +210,7 @@ fun HomeScreen(
             val metaLine = metaParts.joinToString(" · ")
 
             val thresholdNote = when {
-                !isLiteMode && dayDetail.isUncapped -> "Baseline day ${dayDetail.baselineDayIndex ?: 1} of 7"
+                dayDetail.isUncapped -> "Baseline day ${dayDetail.baselineDayIndex ?: 1} of 7"
                 dayDetail.level == QuotaLevel.SNOOZE_ACTIVE -> "Snooze active (+5)"
                 isOverLimit -> "Daily limit reached"
                 isWarning -> "80% of daily limit"
@@ -255,10 +223,10 @@ fun HomeScreen(
                     .padding(horizontal = 20.dp)
                     .padding(top = 44.dp, bottom = 36.dp)
                     .semantics(mergeDescendants = true) {
-                        contentDescription = when {
-                            isLiteMode -> "${dayDetail.reelCount} of ${dayDetail.effectiveLimit} minutes today"
-                            dayDetail.isUncapped -> "${dayDetail.reelCount} reels today"
-                            else -> "${dayDetail.reelCount} of ${dayDetail.effectiveLimit} reels today"
+                        contentDescription = if (dayDetail.isUncapped) {
+                            "${dayDetail.reelCount} reels today"
+                        } else {
+                            "${dayDetail.reelCount} of ${dayDetail.effectiveLimit} reels today"
                         }
                     },
             ) {
@@ -373,7 +341,6 @@ fun HomeScreen(
             items(dayDetail.sessions, key = { it.sessionId }) { session ->
                 EditorialSessionRow(
                     session = session,
-                    isLiteMode = isLiteMode,
                     modifier = Modifier.padding(horizontal = 20.dp),
                 )
                 HairlineDivider(modifier = Modifier.padding(horizontal = 20.dp))
@@ -438,7 +405,6 @@ private fun RazorProgressBar(
 @Composable
 private fun EditorialSessionRow(
     session: SessionDetailRecord,
-    isLiteMode: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val colors = ReelPulseTheme.colors
@@ -446,13 +412,9 @@ private fun EditorialSessionRow(
         DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault())
     }
     val startLabel = timeFormatter.format(Instant.ofEpochMilli(session.startedAtEpochMs))
-    val titleText = if (isLiteMode) {
-        "Instagram"
-    } else {
-        val reelWord = if (session.reelCount == 1) "reel" else "reels"
-        "${session.reelCount} $reelWord"
-    }
-    val subtitleText = if (isLiteMode) "Lite session" else surfaceDisplayLabel(session.primarySurface)
+    val reelWord = if (session.reelCount == 1) "reel" else "reels"
+    val titleText = "${session.reelCount} $reelWord"
+    val subtitleText = surfaceDisplayLabel(session.primarySurface)
 
     Row(
         modifier = modifier
